@@ -116,10 +116,21 @@ export const MERGED_IN = marquee(MERGED, { min: 13, reverse: true, seconds: 60 }
 fs.writeFileSync(STATS_FILE, JSON.stringify(statsCache, null, 1) + '\n');
 
 // ---- shared chrome ----------------------------------------------------------------------------
-// The one-paragraph setup prompt for coding agents (same wording as the README's Quick start).
-export const AGENT_PROMPT = 'Set up renderlint in this project: run `npx -y @yitec/renderlint init`, then follow the "UI quality gate: renderlint" section it adds to AGENTS.md: after every UI change run `npx renderlint` and fix every reported error until it shows 0 errors.';
-const AGENTS_LIST = 'Claude Code, Cursor, Codex, Copilot, Gemini CLI, Windsurf, Aider, Zed, Amp';
-export const promptCard = ({ title = 'For your coding agent', note = true } = {}) => `<div class="prompt"><div class="prompt-head"><b>${esc(title)}</b><button class="copy" type="button" data-copy="${esc(AGENT_PROMPT)}" aria-label="Copy prompt: the renderlint setup prompt for your coding agent">${ICON.copy}<span>Copy prompt</span></button></div><p class="prompt-text" data-copy-text>${esc(AGENT_PROMPT).replace(/`([^`]+)`/g, '<code>$1</code>')}</p>${note ? `<p class="prompt-note">Works in ${AGENTS_LIST}.</p>` : ''}</div>`;
+// The one-paragraph setup prompts for coding agents. `init` always writes the section into AGENTS.md; for Claude Code it
+// also adds it to an existing CLAUDE.md, or creates a CLAUDE.md that imports AGENTS.md, and installs the Stop hook.
+export const AGENT_PROMPTS = [
+  { id: 'claude', tab: 'Claude Code', text: 'Set up renderlint in this project: run `npx -y @yitec/renderlint init`, then follow the "UI quality gate: renderlint" section it adds to CLAUDE.md (or to AGENTS.md, which CLAUDE.md imports): after every UI change run `npx renderlint` and fix every reported error until it shows 0 errors.', note: 'init also installs a Stop hook, so Claude can’t end its turn while UI errors remain in files it changed.' },
+  { id: 'agents', tab: 'Other agents', text: 'Set up renderlint in this project: run `npx -y @yitec/renderlint init`, then follow the "UI quality gate: renderlint" section it adds to AGENTS.md: after every UI change run `npx renderlint` and fix every reported error until it shows 0 errors.', note: 'For agents that read AGENTS.md: Codex, Cursor, Copilot, Gemini CLI, Windsurf, Aider, Zed, Amp.' },
+];
+export const AGENT_PROMPT = AGENT_PROMPTS[1].text; // README Quick start wording
+let promptN = 0;
+// Tabs pick the agent; Copy copies the selected tab's prompt. Without JS both prompts show, one under the other.
+export const promptCard = ({ note = true } = {}) => {
+  const n = ++promptN;
+  const tabs = AGENT_PROMPTS.map((p, k) => `<button type="button" role="tab" id="pt-${n}-${p.id}" aria-controls="pp-${n}-${p.id}" aria-selected="${k === 0}" tabindex="${k === 0 ? 0 : -1}" data-agent="${p.id}">${esc(p.tab)}</button>`).join('');
+  const panels = AGENT_PROMPTS.map((p, k) => `<div class="prompt-panel" role="tabpanel" id="pp-${n}-${p.id}" aria-labelledby="pt-${n}-${p.id}" data-agent="${p.id}"><p class="prompt-text" data-copy-text>${esc(p.text).replace(/`([^`]+)`/g, '<code>$1</code>')}</p>${note ? `<p class="prompt-note">${esc(p.note)}</p>` : ''}</div>`).join('');
+  return `<div class="prompt" data-prompt><div class="prompt-head"><div class="prompt-tabs" role="tablist" aria-label="Your coding agent">${tabs}</div><button class="copy" type="button" data-copy="${esc(AGENT_PROMPTS[0].text)}" aria-label="Copy prompt for your coding agent">${ICON.copy}<span>Copy prompt</span></button></div>${panels}</div>`;
+};
 export const copyCmd = (cmd, label = 'Copy') => `<div class="cmd"><code>${esc(cmd)}</code><button class="copy" type="button" data-copy="${esc(cmd)}" aria-label="Copy the command ${esc(cmd)}">${ICON.copy}<span>${label}</span></button></div>`;
 
 const NAV = [['/examples/', 'Examples'], ['/rules/', 'Rules'], ['/blog/', 'Blog'], ['/get-started/', 'Get started']];

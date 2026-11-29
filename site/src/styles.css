@@ -85,15 +85,24 @@ code,kbd,pre{font-family:var(--mono);font-size:.88em}
 .copy svg{width:16px;height:16px}
 /* agent prompt card: the setup prompt with its own copy button */
 .prompt{background:rgba(255,255,255,.78);border:1px solid rgba(12,12,12,.14);border-radius:18px;padding:14px 14px 16px 20px;max-width:40em;min-width:0;box-shadow:0 1px 0 rgba(12,12,12,.03),0 10px 30px -18px rgba(12,12,12,.25)}
-.prompt-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
-.prompt-head b{font:600 12.5px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.prompt-head{display:flex;align-items:center;justify-content:space-between;gap:10px 12px;margin-bottom:12px}
+.prompt-head{flex-wrap:wrap}
+.prompt-tabs{display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:999px;background:rgba(12,12,12,.06);min-width:0}
+.prompt-tabs [role="tab"]{border:0;background:none;color:var(--muted);font:600 14px/1.2 var(--sans);padding:8px 14px;border-radius:999px;cursor:pointer;min-height:36px}
+.prompt-tabs [role="tab"][aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(12,12,12,.12)}
+.prompt-tabs [role="tab"]:focus-visible{outline:2px solid var(--accent,#ec6a42);outline-offset:1px}
+.prompt-panel+.prompt-panel{margin-top:12px}
+.prompt-panel[hidden]+.prompt-panel,.prompt-panel+.prompt-panel[hidden]{margin-top:0}
+.cta .prompt-tabs,.callout .prompt-tabs{background:rgba(255,255,255,.1)}
+.cta .prompt-tabs [role="tab"],.callout .prompt-tabs [role="tab"]{color:#cfcfcf}
+.cta .prompt-tabs [role="tab"][aria-selected="true"],.callout .prompt-tabs [role="tab"][aria-selected="true"]{background:#fff;color:var(--ink)}
 .prompt .prompt-text{margin:0;font-size:15.5px;line-height:1.6;color:var(--ink);padding-right:6px}
 .prompt .prompt-text code{font-size:.9em;white-space:nowrap}
 .prompt .prompt-note{margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
 .or{font-size:14px;color:var(--muted)}
 .hero .prompt{margin:0 0 18px}
 .cta .prompt,.callout .prompt{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);box-shadow:none;max-width:none}
-.cta .prompt-head b,.callout .prompt-head b,.cta .or,.callout .or{color:#bdbdbd}
+.cta .or,.callout .or{color:#bdbdbd}
 .cta .prompt .prompt-text,.callout .prompt .prompt-text{color:#fff}
 .cta .stack .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;min-width:0}
 .prose .prompt{margin:1.2em 0 1.6em}
@@ -368,4 +377,5 @@ td code{display:inline-block;max-width:100%;margin:2px 0;overflow-wrap:break-wor
 @media (max-width:560px){th,td{padding:10px 10px}table{font-size:14px}.compare td:first-child,.compare th:first-child{min-width:112px}}
 @media (max-width:560px){.copy.said{width:auto;padding:0 12px}.copy.said span{display:inline}}
 @media (max-width:560px){.prompt .copy{width:auto;padding:0 14px}.prompt .copy span{display:inline}.prompt{padding:12px 12px 14px 16px}.prompt .prompt-text{font-size:15px}.callout{padding:22px 18px}.callout .prompt{padding:12px 12px 14px 14px}}
-@media (max-width:420px){.prompt .prompt-text code{white-space:normal;overflow-wrap:break-word}.prompt-head{flex-wrap:wrap}}
+@media (max-width:420px){.prompt .prompt-text code{white-space:normal;overflow-wrap:break-word}}
+@media (max-width:560px){.prompt-tabs{display:flex;flex-wrap:nowrap;width:100%}.prompt-tabs [role="tab"]{flex:1 1 0;min-width:0;padding:8px 6px}}
