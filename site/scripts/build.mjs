@@ -109,6 +109,10 @@ export const MERGED_IN = marquee(MERGED, { min: 10, reverse: true, seconds: 45 }
 fs.writeFileSync(STATS_FILE, JSON.stringify(statsCache, null, 1) + '\n');
 
 // ---- shared chrome ----------------------------------------------------------------------------
+// The one-paragraph setup prompt for coding agents (same wording as the README's Quick start).
+export const AGENT_PROMPT = 'Set up renderlint in this project: run `npx -y @yitec/renderlint init`, then follow the "UI quality gate: renderlint" section it adds to AGENTS.md: after every UI change run `npx renderlint` and fix every reported error until it shows 0 errors.';
+const AGENTS_LIST = 'Claude Code, Cursor, Codex, Copilot, Gemini CLI, Windsurf, Aider, Zed, Amp';
+export const promptCard = ({ title = 'For your coding agent', note = true } = {}) => `<div class="prompt"><div class="prompt-head"><b>${esc(title)}</b><button class="copy" type="button" data-copy="${esc(AGENT_PROMPT)}" aria-label="Copy prompt: the renderlint setup prompt for your coding agent">${ICON.copy}<span>Copy prompt</span></button></div><p class="prompt-text" data-copy-text>${esc(AGENT_PROMPT).replace(/`([^`]+)`/g, '<code>$1</code>')}</p>${note ? `<p class="prompt-note">Works in ${AGENTS_LIST}.</p>` : ''}</div>`;
 export const copyCmd = (cmd, label = 'Copy') => `<div class="cmd"><code>${esc(cmd)}</code><button class="copy" type="button" data-copy="${esc(cmd)}" aria-label="Copy the command ${esc(cmd)}">${ICON.copy}<span>${label}</span></button></div>`;
 
 const NAV = [['/examples/', 'Examples'], ['/rules/', 'Rules'], ['/blog/', 'Blog'], ['/get-started/', 'Get started']];
@@ -268,7 +272,7 @@ const fmtDate = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { 
 
 export const postCard = (p, h = 'h2') => `<a class="post" href="/blog/${p.slug}/"><time datetime="${p.date}">${fmtDate(p.date)} · ${p.minutes} min read</time><${h}>${esc(p.title)}</${h}><p>${esc(p.description)}</p><span class="rules">${p.rules.slice(0, 4).map((r) => `<code>${esc(r)}</code>`).join('')}</span></a>`;
 
-const callout = `<aside class="callout" aria-labelledby="cta-h"><h2 id="cta-h">Check your own pages</h2><p>renderlint renders every page at phone, tablet and desktop widths, finds defects like these and tells you the element, the source file and the fix. Free and open source.</p>${copyCmd(INSTALL)}<div class="row"><a href="/get-started/">Read the setup guide</a><a href="${REPO}">renderlint on GitHub</a></div></aside>`;
+const callout = `<aside class="callout" aria-labelledby="cta-h"><h2 id="cta-h">Check your own pages</h2><p>renderlint renders every page at phone, tablet and desktop widths, finds defects like these and tells you the element, the source file and the fix. Free and open source.</p>${promptCard({ note: false })}<div class="row"><span class="or">Or run</span>${copyCmd(INSTALL)}</div><div class="row"><a href="/get-started/">Read the setup guide</a><a href="${REPO}">renderlint on GitHub</a></div></aside>`;
 
 for (const p of posts) {
   const { html, toc } = await renderMarkdown(p.body);
@@ -338,7 +342,7 @@ const mdInline = (s) => new Marked().parseInline(esc(s).replace(/&lt;(\/?)(svg|d
 }
 
 // ---- home, get started, examples, 404 ---------------------------------------------------------
-const ctx = { posts, postCard, copyCmd, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, img, image, terminal, esc, crumbs, RULES, VERSION, REPO, NPM, INSTALL, PKG, SITE };
+const ctx = { posts, postCard, copyCmd, promptCard, AGENT_PROMPT, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, img, image, terminal, esc, crumbs, RULES, VERSION, REPO, NPM, INSTALL, PKG, SITE };
 const software = {
   '@type': 'SoftwareApplication', '@id': `${SITE}/#software`, name: 'renderlint', alternateName: PKG,
   description: 'An open-source command-line tool that renders a web app in headless Chromium and reports visual UI defects: overflowing and clipped text, low contrast measured from pixels, overlapping elements, unreachable content, hidden menus, broken form controls and missing loading states.',

@@ -83,6 +83,22 @@ code,kbd,pre{font-family:var(--mono);font-size:.88em}
 .cmd code{background:none;border:0;padding:0;font-size:inherit;min-width:0}
 .copy{flex-shrink:0;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:8px 14px;border-radius:999px;border:0;background:var(--ink);color:#fff;font:600 14px/1 var(--sans);cursor:pointer}
 .copy svg{width:16px;height:16px}
+/* agent prompt card: the setup prompt with its own copy button */
+.prompt{background:rgba(255,255,255,.78);border:1px solid rgba(12,12,12,.14);border-radius:18px;padding:14px 14px 16px 20px;max-width:40em;min-width:0;box-shadow:0 1px 0 rgba(12,12,12,.03),0 10px 30px -18px rgba(12,12,12,.25)}
+.prompt-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.prompt-head b{font:600 12.5px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.prompt .prompt-text{margin:0;font-size:15.5px;line-height:1.6;color:var(--ink);padding-right:6px}
+.prompt .prompt-text code{font-size:.9em;white-space:nowrap}
+.prompt .prompt-note{margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.or{font-size:14px;color:var(--muted)}
+.hero .prompt{margin:0 0 18px}
+.cta .prompt,.callout .prompt{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);box-shadow:none;max-width:none}
+.cta .prompt-head b,.callout .prompt-head b,.cta .or,.callout .or{color:#bdbdbd}
+.cta .prompt .prompt-text,.callout .prompt .prompt-text{color:#fff}
+.cta .stack .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;min-width:0}
+.prose .prompt{margin:1.2em 0 1.6em}
+.callout .prompt{margin:0}
+.cta .cmd code,.callout .cmd code{background:none;border:0;padding:0}
 .link-arrow{display:inline-flex;align-items:center;gap:8px;font-weight:600;min-height:44px}
 .link-arrow svg{width:16px;height:16px}
 .hero-media{position:relative}
@@ -95,7 +111,7 @@ code,kbd,pre{font-family:var(--mono);font-size:.88em}
 .float.f1{left:-44px;bottom:-34px}
 .play{position:absolute;left:16px;top:16px;display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:8px 14px 8px 10px;border:0;border-radius:999px;background:rgba(255,255,255,.92);color:var(--ink);font:600 14px/1 var(--sans);cursor:pointer}
 .play svg{width:18px;height:18px}
-@media (max-width:980px){.hero .wrap{grid-template-columns:1fr}.hero-media{max-width:560px;width:100%;margin:0 auto}.float.f1{left:12px;bottom:-24px}}
+@media (max-width:980px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.hero-media{max-width:560px;width:100%;margin:0 auto}.float.f1{left:12px;bottom:-24px}}
 
 /* logos */
 .logos{padding-top:clamp(36px,5vw,56px);padding-bottom:12px}
@@ -351,3 +367,5 @@ td code{display:inline-block;max-width:100%;margin:2px 0;overflow-wrap:break-wor
 @media (max-width:820px){.compare{min-width:760px}.compare td:first-child,.compare th:first-child{position:sticky;left:0;z-index:1;background:var(--paper);box-shadow:inset -1px 0 0 var(--line-2)}.compare thead th:first-child{background:var(--soft)}.compare tr.us td:first-child{background:#fff4ef}.scroll-hint{display:block;font-size:13px;color:var(--muted);margin:-1em 0 1.6em}}
 @media (max-width:560px){th,td{padding:10px 10px}table{font-size:14px}.compare td:first-child,.compare th:first-child{min-width:112px}}
 @media (max-width:560px){.copy.said{width:auto;padding:0 12px}.copy.said span{display:inline}}
+@media (max-width:560px){.prompt .copy{width:auto;padding:0 14px}.prompt .copy span{display:inline}.prompt{padding:12px 12px 14px 16px}.prompt .prompt-text{font-size:15px}.callout{padding:22px 18px}.callout .prompt{padding:12px 12px 14px 14px}}
+@media (max-width:420px){.prompt .prompt-text code{white-space:normal;overflow-wrap:break-word}.prompt-head{flex-wrap:wrap}}
