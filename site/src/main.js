@@ -13,7 +13,7 @@
     // When the clipboard isn't available (permission denied, not a secure origin), select the command instead.
     function fallback() {
       var box = b.closest('.prompt');
-      var code = box ? box.querySelector('[data-copy-text]') : b.parentNode.querySelector('code');
+      var code = box ? box.querySelector('.prompt-panel:not([hidden]) [data-copy-text]') : b.parentNode.querySelector('code');
       var r = document.createRange();
       r.selectNodeContents(code);
       var sel = window.getSelection();
@@ -24,6 +24,47 @@
     if (!navigator.clipboard) { fallback(); return; }
     navigator.clipboard.writeText(b.getAttribute('data-copy')).then(function () { say('Copied'); }, fallback);
   });
+
+  // Agent prompt tabs: pick Claude Code or another agent. The choice applies to every card on the page and is remembered.
+  var cards = document.querySelectorAll('[data-prompt]');
+  function pick(agent, focusCard) {
+    cards.forEach(function (card) {
+      var tabs = card.querySelectorAll('[role="tab"]');
+      var found = false;
+      tabs.forEach(function (t) { if (t.getAttribute('data-agent') === agent) found = true; });
+      if (!found) return;
+      tabs.forEach(function (t) {
+        var on = t.getAttribute('data-agent') === agent;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        if (on && card === focusCard) t.focus();
+      });
+      card.querySelectorAll('[role="tabpanel"]').forEach(function (p) {
+        var on = p.getAttribute('data-agent') === agent;
+        p.hidden = !on;
+        if (on) card.querySelector('.copy').setAttribute('data-copy', p.querySelector('[data-copy-text]').textContent);
+      });
+    });
+    try { localStorage.setItem('rl-agent', agent); } catch (e) {}
+  }
+  if (cards.length) {
+    var saved = null;
+    try { saved = localStorage.getItem('rl-agent'); } catch (e) {}
+    pick(saved || cards[0].querySelector('[role="tab"]').getAttribute('data-agent'));
+    document.addEventListener('click', function (e) {
+      var t = e.target.closest('.prompt [role="tab"]');
+      if (t) pick(t.getAttribute('data-agent'));
+    });
+    document.addEventListener('keydown', function (e) {
+      var t = e.target.closest && e.target.closest('.prompt [role="tab"]');
+      if (!t || ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) < 0) return;
+      var list = Array.prototype.slice.call(t.parentNode.querySelectorAll('[role="tab"]'));
+      var k = list.indexOf(t);
+      k = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : (k + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
+      e.preventDefault();
+      pick(list[k].getAttribute('data-agent'), t.closest('[data-prompt]'));
+    });
+  }
 
   // Scroll reveals: blocks below the fold fade up as they enter the viewport, siblings staggered.
   // Nothing is hidden without JS, with reduced motion, or if it is already on screen at load.
