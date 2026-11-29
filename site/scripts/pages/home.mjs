@@ -32,7 +32,7 @@ ${p.noShot ? '' : `<pre class="term"><code>${terminal(excerpt(before, compact ? 
 export { pairCard };
 
 export async function home(c) {
-  const { posts, postCard, copyCmd, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, img, esc, terminal, RULES, VERSION, REPO, INSTALL } = c;
+  const { posts, postCard, copyCmd, promptCard, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, img, esc, terminal, RULES, VERSION, REPO, INSTALL } = c;
   const n = Object.keys(RULES).length;
   const featured = [];
   for (const id of ['overflow', 'menu', 'unreachable', 'contrast']) featured.push(await pairCard(PAIRS.find((p) => p.id === id), c, { compact: true }));
@@ -65,7 +65,8 @@ export async function home(c) {
 <h1 id="h1">A linter for the rendered UI</h1>
 <p class="lede">renderlint opens your app in a real browser, finds the visual defects coding agents ship, and fails the build until they’re fixed. TypeScript and ESLint can’t see these bugs, because the code is fine. It’s the pixels that are wrong.</p>
 <div class="proof"><span class="n">229 → 0</span><span>errors across 22 Claude Code sessions: 11 apps without renderlint, 11 with it</span></div>
-<div class="actions">${copyCmd(INSTALL)}<a class="link-arrow" href="${REPO}">Star on GitHub ${ICON.arrow}</a></div>
+${promptCard()}
+<div class="actions"><span class="or">Or in a terminal</span>${copyCmd(INSTALL)}<a class="link-arrow" href="${REPO}">Star on GitHub ${ICON.arrow}</a></div>
 </div>
 <div class="hero-media">
 <div class="clipcard" data-clip data-poster="/media/hero-poster.webp" data-webm="/media/hero.webm" data-mp4="/media/hero.mp4">
@@ -181,8 +182,8 @@ ${catches.map(([w, r]) => `<tr><td${ignore(w)}>${w}</td><td>${ruleLinks(r)}</td>
 </section>
 
 <section class="cta" aria-labelledby="cta-h2"><div class="wrap">
-<div><h2 id="cta-h2">Paste one line into your coding agent</h2><p>“Set up renderlint in this project: run <code>npx -y @yitec/renderlint init</code>, then follow the ‘UI quality gate: renderlint’ section it adds to AGENTS.md: after every UI change run <code>npx renderlint</code> and fix every reported error until it shows 0 errors.”</p></div>
-<div class="stack">${copyCmd(INSTALL)}<div style="display:flex;flex-wrap:wrap;gap:12px"><a class="btn" href="/get-started/">Get started</a><a class="btn ghost" href="${REPO}">View on GitHub</a></div></div>
+<div><h2 id="cta-h2">Paste one prompt into your coding agent</h2><p>Your agent installs renderlint, adds the build gate, and from then on runs it after every UI change and fixes what it finds.</p></div>
+<div class="stack">${promptCard({ note: false })}<div class="row"><span class="or">Or run</span>${copyCmd(INSTALL)}</div><div style="display:flex;flex-wrap:wrap;gap:12px"><a class="btn" href="/get-started/">Get started</a><a class="btn ghost" href="${REPO}">View on GitHub</a></div></div>
 </div></section>
 <div style="height:8px"></div>
 `;

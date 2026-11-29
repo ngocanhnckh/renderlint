@@ -12,7 +12,8 @@
     }
     // When the clipboard isn't available (permission denied, not a secure origin), select the command instead.
     function fallback() {
-      var code = b.parentNode.querySelector('code');
+      var box = b.closest('.prompt');
+      var code = box ? box.querySelector('[data-copy-text]') : b.parentNode.querySelector('code');
       var r = document.createRange();
       r.selectNodeContents(code);
       var sel = window.getSelection();

@@ -1,5 +1,5 @@
 // Content from README.md (Quick start, Usage, What init does, Configuration) and docs/integrations.md.
-export async function getStarted({ copyCmd, esc, crumbs, REPO, INSTALL, terminal }) {
+export async function getStarted({ copyCmd, promptCard, esc, crumbs, REPO, INSTALL, terminal }) {
   const code = (lang, s) => `<pre><code class="language-${lang}">${esc(s)}</code></pre>`;
   const D = (f) => `${REPO}/blob/master/docs/${f}`;
   return `<div class="page-head"><div class="wrap">${crumbs([['Home', '/'], ['Get started', '/get-started/']])}
@@ -8,8 +8,8 @@ export async function getStarted({ copyCmd, esc, crumbs, REPO, INSTALL, terminal
 <div style="margin-top:28px">${copyCmd(INSTALL)}</div></div></div>
 <div class="wrap article"><div class="prose">
 <h2 id="agent">Set it up through your coding agent</h2>
-<p>Paste this into Claude Code, Cursor, Codex, Copilot, Gemini CLI, Windsurf, Aider, Zed or Amp:</p>
-<blockquote><p>Set up renderlint in this project: run <code>npx -y @yitec/renderlint init</code>, then follow the “UI quality gate: renderlint” section it adds to AGENTS.md: after every UI change run <code>npx renderlint</code> and fix every reported error until it shows 0 errors.</p></blockquote>
+<p>Copy this prompt and paste it into your agent. It runs the setup and follows the workflow it adds to <code>AGENTS.md</code>.</p>
+${promptCard()}
 
 <h2 id="yourself">Or run it yourself</h2>
 ${code('bash', `npx -y @yitec/renderlint init   # one-time setup: config, build gate, agent instructions, Claude Code hook
