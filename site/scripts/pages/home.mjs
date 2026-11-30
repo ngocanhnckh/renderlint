@@ -9,7 +9,7 @@ export const FAQ = [
   { q: 'Can it check pages behind a login?', a: 'Yes. Give it the token your route guard reads and mock the API, log in once through your real form, or run a script for SSO. With roles, every page is checked as each role. A page that only showed the login form or “Access denied” is reported as auth-required or page-not-shown, never passed.' },
   { q: 'How do I use it with Claude Code and other coding agents?', a: 'Run npx -y @yitec/renderlint init. It adds a Claude Code Stop hook, so Claude can’t end its turn while UI errors remain in files it changed (it gives up after 4 attempts), writes the workflow into AGENTS.md for Codex, Cursor, Copilot, Gemini CLI and others, and installs three skills for setup, fixing and Playwright/Storybook.' },
   { q: 'How long does a check take?', a: 'A single page takes about 4 to 10 seconds at three viewports with the sweep and stress passes. Pages are checked side by side, and pages that render identically share their checks. Use --sweep 1024 or --no-sweep for a faster inner loop.' },
-  { q: 'Has renderlint found bugs in real open-source projects?', a: 'Yes. Scans of popular websites and documentation sites found layout bugs in Ant Design, Hugo, Sentry, Preact, Mantine, XState, Ruby (ruby-lang.org), Ember, Eleventy, AdonisJS, Effect, Nuxt UI and Panda CSS, 13 projects with more than 450,000 GitHub stars between them. All but one of the 14 fixes added one to eight lines, and all of them were merged between 19 and 27 November 2026 (Hugo’s and AdonisJS’s maintainers landed the fix in their own follow-up pull requests, crediting our commit).' },
+  { q: 'Has renderlint found bugs in real open-source projects?', a: 'Yes. Our renderlint scans of popular websites and documentation sites led to merged fixes in 14 open-source projects with more than 580,000 GitHub stars between them, between 19 and 29 November 2026: React Native (Meta), Ant Design, Hugo, Sentry, Preact, Mantine, XState, Ruby (ruby-lang.org), Ember, Eleventy, AdonisJS, Effect, Nuxt UI and Panda CSS. All but one of the fixes changed eight lines or fewer.' },
   { q: 'What can’t it check?', a: 'Labels inside <canvas> charts are pixels, so they can’t be inspected. What sits behind clicks (dialogs, tabs, filled forms) is only linted when you list it in states or reach it in a Playwright test. Contrast follows the WCAG 2 AA formula, not APCA. Server mocks are Node only.' },
 ];
 
@@ -32,7 +32,7 @@ ${p.noShot ? '' : `<pre class="term"><code>${terminal(excerpt(before, compact ? 
 export { pairCard };
 
 export async function home(c) {
-  const { posts, postCard, copyCmd, promptCard, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, img, esc, terminal, RULES, VERSION, REPO, INSTALL } = c;
+  const { posts, postCard, copyCmd, promptCard, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, ORG_WALL, RN_POST, img, esc, terminal, RULES, VERSION, REPO, INSTALL } = c;
   const n = Object.keys(RULES).length;
   const featured = [];
   for (const id of ['overflow', 'menu', 'unreachable', 'contrast']) featured.push(await pairCard(PAIRS.find((p) => p.id === id), c, { compact: true }));
@@ -61,6 +61,7 @@ export async function home(c) {
 <section class="hero" aria-labelledby="h1">
 <div class="wrap">
 <div>
+<a class="news" href="${RN_POST}"><span class="tag">New</span><span>React Native (Meta) merged our fix<span class="long"> for reactnative.dev</span></span>${ICON.arrow}</a>
 <div class="eyebrow"><span class="dot">${ICON.box}</span><div><b>Open source, MIT</b><span>Version ${VERSION} · <a href="${REPO}/blob/master/CHANGELOG.md">Read the changelog</a></span></div></div>
 <h1 id="h1">A linter for the rendered UI</h1>
 <p class="lede">renderlint opens your app in a real browser, finds the visual defects coding agents ship, and fails the build until they’re fixed. TypeScript and ESLint can’t see these bugs, because the code is fine. It’s the pixels that are wrong.</p>
@@ -84,7 +85,7 @@ ${WORKS_WITH}
 </section>
 
 <section class="wrap logos merged" aria-labelledby="merged-h">
-<p id="merged-h">Bugs renderlint found, now fixed upstream in</p>
+<p id="merged-h">Fixes from our renderlint scans, merged upstream in</p>
 ${MERGED_IN}
 <p class="merged-more"><a class="link-arrow" href="${MERGED_POST}">How renderlint found the first four ${ICON.arrow}</a></p>
 </section>
@@ -185,6 +186,10 @@ ${catches.map(([w, r]) => `<tr><td${ignore(w)}>${w}</td><td>${ruleLinks(r)}</td>
 <div><h2 id="cta-h2">Paste one prompt into your coding agent</h2><p>Your agent installs renderlint, adds the build gate, and from then on runs it after every UI change and fixes what it finds.</p></div>
 <div class="stack">${promptCard({ note: false })}<div class="row"><span class="or">Or run</span>${copyCmd(INSTALL)}</div><div style="display:flex;flex-wrap:wrap;gap:12px"><a class="btn" href="/get-started/">Get started</a><a class="btn ghost" href="${REPO}">View on GitHub</a></div></div>
 </div></section>
+<section class="wrap logos orgs" aria-labelledby="orgs-h">
+<p id="orgs-h">Organizations whose maintainers merged our pull requests</p>
+${ORG_WALL}
+</section>
 <div style="height:8px"></div>
 `;
 }
