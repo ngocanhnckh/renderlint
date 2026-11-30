@@ -103,6 +103,7 @@ const MERGED = await stats([
   ['Hugo', brand('siHugo', '#FF4088'), '#FF4088', 'gohugoio/hugo', null, 'https://github.com/gohugoio/hugoDocs/pull/3860'],
   ['Sentry', brand('siSentry', '#362D59'), '#362D59', 'getsentry/sentry', '@sentry/browser', 'https://github.com/getsentry/sentry-docs/pull/20951'],
   ['Preact', brand('siPreact', '#673AB8'), '#673AB8', 'preactjs/preact', 'preact', 'https://github.com/preactjs/preact-www/pull/1462'],
+  ['Istio', brand('siIstio', '#466BB0'), '#466BB0', 'istio/istio', null, 'https://github.com/istio/istio.io/pull/17894'],
   ['Mantine', brand('siMantine', '#339AF0'), '#339AF0', 'mantinedev/mantine', '@mantine/core', 'https://github.com/mantinedev/mantine/pull/9447'],
   ['Ruby', brand('siRuby', '#CC342D'), '#CC342D', 'ruby/ruby', null, 'https://github.com/ruby/www.ruby-lang.org/pull/4083'],
   ['XState', brand('siXstate', '#2C3E50'), '#2C3E50', 'statelyai/xstate', 'xstate', 'https://github.com/statelyai/docs/pull/536'],
@@ -125,6 +126,7 @@ const ORGS = [
   ['Ruby', brand('siRuby', '#CC342D'), 'https://github.com/ruby/www.ruby-lang.org/pull/4083', 'ruby-lang.org'],
   ['Hugo', brand('siHugo', '#FF4088'), 'https://github.com/gohugoio/hugoDocs/pull/3860', 'gohugo.io'],
   ['Preact', brand('siPreact', '#673AB8'), 'https://github.com/preactjs/preact-www/pull/1462', 'preactjs.com'],
+  ['Istio', brand('siIstio', '#466BB0'), 'https://github.com/istio/istio.io/pull/17894', 'istio.io'],
   ['Stately', '<img src="/logos/stately.png" width="48" height="48" alt="" loading="lazy">', 'https://github.com/statelyai/docs/pull/536', 'XState docs'],
   ['Mantine', brand('siMantine', '#339AF0'), 'https://github.com/mantinedev/mantine/pull/9447', 'mantine.dev'],
   ['Nuxt', brand('siNuxt', '#00DC82'), 'https://github.com/nuxt/ui/pull/7445', 'Nuxt UI'],
@@ -483,7 +485,7 @@ Key facts:
 - Works with any framework that renders in a browser: Next.js, React, Vue, Nuxt, Svelte/SvelteKit, Astro, Angular, React Router/Remix, TanStack Router, Vite, plain HTML, WordPress and Elementor. Integrations: build scripts, a Vite plugin, a Claude Code Stop hook, AGENTS.md and skills for other agents, Playwright Test, Storybook, GitHub Actions annotations.
 - No baseline images: it judges each page on its own, unlike visual regression testing.
 - In an experiment with 22 headless Claude Code sessions, the 11 apps built without renderlint had 229 errors between them; the 11 built with it finished at 0.
-- Fixes from renderlint scans were merged by React Native (Meta, 29 November 2026: ${SITE}${RN_POST}), and bugs it found on the websites and docs of Ant Design, Hugo, Sentry, Preact, Mantine, XState, Ruby (ruby-lang.org), Ember, Eleventy, AdonisJS, Effect, Nuxt UI and Panda CSS were fixed and merged upstream in November 2026: ${SITE}${MERGED_POST}
+- Fixes from renderlint scans were merged by React Native (Meta, 29 November 2026: ${SITE}${RN_POST}), and bugs it found on the websites and docs of Ant Design, Hugo, Sentry, Preact, Istio, Mantine, XState, Ruby (ruby-lang.org), Ember, Eleventy, AdonisJS, Effect, Nuxt UI and Panda CSS were fixed and merged upstream in November 2026: ${SITE}${MERGED_POST}
 - Install: \`${INSTALL}\` then \`npx renderlint\`. Requires Node.js 18.17+. Source: ${REPO}
 `;
 write('llms.txt', `${llmsIntro}
