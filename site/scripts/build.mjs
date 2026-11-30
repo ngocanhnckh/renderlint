@@ -93,11 +93,12 @@ const WW = await stats([
 ].map(([name, si, color, repo, npm, note]) => ({ name, color, repo, npm, note, mark: si ? brand(si, color) : `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="${color}"/></svg>` })));
 export const WORKS_WITH = marquee(WW, { min: 16, seconds: 70 });
 
-// Projects that merged fixes for bugs renderlint found (PRs merged 19–27 November 2026; Hugo's and AdonisJS's maintainers landed ours in follow-up PRs, hugoDocs#3860 and v7-docs#111, crediting our commit).
+// Projects that merged fixes from our renderlint scans (PRs merged 19–29 November 2026; Hugo's and AdonisJS's maintainers landed ours in follow-up PRs, hugoDocs#3860 and v7-docs#111, crediting our commit).
 // Panda CSS is not in Simple Icons: its mark is from the project's own repo (apps/playground/src/components/Logo.tsx).
 export const MERGED_POST = '/blog/layout-bugs-fixed-ant-design-mantine-nuxt-ui-panda-css/';
 const PANDA_COLOR = '<svg viewBox="0 0 95 96" aria-hidden="true"><path fill="#F6E458" d="M0 11C0 4.92487 4.92487 0 11 0H84C90.0751 0 95 4.92487 95 11V85C95 91.0751 90.0751 96 84 96H11C4.92487 96 0 91.0751 0 85V11Z"/><path fill="#111" d="M60.8796 21.4585C55.6382 19.9529 50.2921 19.7483 44.844 20.2355C41.7952 20.5523 38.8641 21.1575 36.037 22.2195C29.9261 24.5149 25.3378 28.4905 22.6019 34.4762C20.6404 38.7674 19.9316 43.3259 19.8577 48.003C19.7796 52.9459 20.399 57.8204 21.3833 62.6531C22.2754 67.0336 23.4635 71.3285 25.1603 75.474C25.3215 75.8679 25.5223 76.0009 25.9526 76C31.3191 75.9884 36.6857 75.9885 42.0523 75.9885C43.641 75.9885 45.2298 75.9885 46.8185 75.9882C46.9401 75.9882 47.0618 75.9815 47.2017 75.9738C47.2731 75.9699 47.3493 75.9657 47.4326 75.962C47.4003 75.8852 47.3715 75.8148 47.3444 75.7486C47.2913 75.6187 47.245 75.5057 47.1934 75.3952C46.8053 74.565 46.4092 73.7383 46.0131 72.9116C45.154 71.1184 44.2948 69.3252 43.5177 67.4972C41.161 61.9527 39.3562 56.244 38.8055 50.2012C38.5625 47.5349 38.5962 44.8838 39.336 42.2858C40.1816 39.3161 41.9962 37.2196 45.0045 36.3431C47.767 35.5383 50.5678 35.5436 53.3153 36.432C55.7674 37.225 57.366 38.8999 58.0461 41.4078C58.5683 43.3338 58.5682 45.2806 58.173 47.2223C57.8688 48.7173 57.2563 50.0816 56.1539 51.1729C54.1763 53.1305 51.7066 53.5806 49.0565 53.4306C48.585 53.4039 48.115 53.3522 47.6306 53.2989C47.4037 53.274 47.1737 53.2487 46.939 53.2255C46.9457 53.3005 46.9495 53.3696 46.9529 53.4343C46.9598 53.5617 46.9658 53.6721 46.992 53.7775C47.1049 54.2314 47.2125 54.687 47.3202 55.1426C47.5794 56.24 47.8387 57.3376 48.172 58.4122C48.8266 60.5223 49.5878 62.5816 50.4507 64.5922C56.6017 64.1122 62.2673 62.5831 68.2805 58.9734C68.3708 58.9165 68.4528 58.865 68.535 58.8138C71.1179 57.2059 73.2084 55.1199 74.6501 52.4264C76.9847 48.0644 77.4398 43.3997 76.7462 38.5848C76.0304 33.6159 73.8004 29.4451 69.9619 26.1735C67.2995 23.9043 64.2208 22.4183 60.8796 21.4585Z"/></svg>';
 const MERGED = await stats([
+  ['React Native', brand('siReact', '#087EA4'), '#087EA4', 'facebook/react-native', 'react-native', 'https://github.com/react/react-native-website/pull/5349'],
   ['Ant Design', brand('siAntdesign', '#0170FE'), '#0170FE', 'ant-design/ant-design', 'antd', 'https://github.com/ant-design/ant-design/pull/59920'],
   ['Hugo', brand('siHugo', '#FF4088'), '#FF4088', 'gohugoio/hugo', null, 'https://github.com/gohugoio/hugoDocs/pull/3860'],
   ['Sentry', brand('siSentry', '#362D59'), '#362D59', 'getsentry/sentry', '@sentry/browser', 'https://github.com/getsentry/sentry-docs/pull/20951'],
@@ -112,7 +113,30 @@ const MERGED = await stats([
   ['Nuxt UI', brand('siNuxt', '#00DC82'), '#00DC82', 'nuxt/ui', '@nuxt/ui', 'https://github.com/nuxt/ui/pull/7445'],
   ['Panda CSS', PANDA_COLOR, '#E3C600', 'chakra-ui/panda', '@pandacss/dev', 'https://github.com/chakra-ui/panda/pull/4110'],
 ].map(([name, mark, color, repo, npm, href]) => ({ name, mark, color, repo, npm, href })));
-export const MERGED_IN = marquee(MERGED, { min: 13, reverse: true, seconds: 60 });
+export const MERGED_IN = marquee(MERGED, { min: 14, reverse: true, seconds: 64 });
+
+// The organisations behind those projects (the GitHub organisations whose maintainers merged the pull requests).
+// Stately's mark is from its GitHub avatar; the rest are Simple Icons.
+export const RN_POST = '/blog/react-native-hidden-menu-page-scroll/';
+const ORGS = [
+  ['Meta', brand('siMeta', '#0467DF'), 'https://github.com/react/react-native-website/pull/5349', 'React Native'],
+  ['Sentry', brand('siSentry', '#362D59'), 'https://github.com/getsentry/sentry-docs/pull/20951', 'Sentry docs'],
+  ['Ant Design', brand('siAntdesign', '#0170FE'), 'https://github.com/ant-design/ant-design/pull/59920', 'ant.design'],
+  ['Ruby', brand('siRuby', '#CC342D'), 'https://github.com/ruby/www.ruby-lang.org/pull/4083', 'ruby-lang.org'],
+  ['Hugo', brand('siHugo', '#FF4088'), 'https://github.com/gohugoio/hugoDocs/pull/3860', 'gohugo.io'],
+  ['Preact', brand('siPreact', '#673AB8'), 'https://github.com/preactjs/preact-www/pull/1462', 'preactjs.com'],
+  ['Stately', '<img src="/logos/stately.png" width="48" height="48" alt="" loading="lazy">', 'https://github.com/statelyai/docs/pull/536', 'XState docs'],
+  ['Mantine', brand('siMantine', '#339AF0'), 'https://github.com/mantinedev/mantine/pull/9447', 'mantine.dev'],
+  ['Nuxt', brand('siNuxt', '#00DC82'), 'https://github.com/nuxt/ui/pull/7445', 'Nuxt UI'],
+  ['Chakra UI', brand('siChakraui', '#1BB2A9'), 'https://github.com/chakra-ui/panda/pull/4110', 'Panda CSS'],
+  ['Ember', brand('siEmberdotjs', '#E04E39'), 'https://github.com/ember-learn/ember-website/pull/1231', 'emberjs.com'],
+  ['Eleventy', brand('siEleventy', '#222222'), 'https://github.com/11ty/docs/pull/2411', '11ty.dev'],
+  ['AdonisJS', brand('siAdonisjs', '#5A45FF'), 'https://github.com/adonisjs/v7-docs/pull/111', 'AdonisJS docs'],
+  ['Effect', brand('siEffect', '#111111'), 'https://github.com/Effect-TS/website/pull/1700', 'effect.website'],
+];
+const orgItem = ([name, mark, href, what], hidden) => `<li${hidden ? ' aria-hidden="true"' : ''}><a class="org" href="${href}" rel="noopener"${hidden ? ' tabindex="-1"' : ''}><span class="org-mark">${mark}</span><span class="org-tx"><b>${esc(name)}</b><small>${esc(what)}</small></span></a></li>`;
+// An endless strip of large single-colour logos (brand colour on hover); the second set is a copy for the loop.
+export const ORG_WALL = `<div class="marquee org-marquee" style="--t:90s" data-renderlint-ignore="text-clipped content-overflow viewport-overflow obscured-content element-overlap" data-renderlint-reason="endless logo strip: logos scroll through a clipped window on purpose"><div class="track"><ul class="set">${ORGS.map((o) => orgItem(o, false)).join('')}</ul><ul class="set" aria-hidden="true">${ORGS.map((o) => orgItem(o, true)).join('')}</ul></div></div>`;
 fs.writeFileSync(STATS_FILE, JSON.stringify(statsCache, null, 1) + '\n');
 
 // ---- shared chrome ----------------------------------------------------------------------------
@@ -360,7 +384,7 @@ const mdInline = (s) => new Marked().parseInline(esc(s).replace(/&lt;(\/?)(svg|d
 }
 
 // ---- home, get started, examples, 404 ---------------------------------------------------------
-const ctx = { posts, postCard, copyCmd, promptCard, AGENT_PROMPT, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, img, image, terminal, esc, crumbs, RULES, VERSION, REPO, NPM, INSTALL, PKG, SITE };
+const ctx = { posts, postCard, copyCmd, promptCard, AGENT_PROMPT, ICON, WORKS_WITH, MERGED_IN, MERGED_POST, ORG_WALL, RN_POST, img, image, terminal, esc, crumbs, RULES, VERSION, REPO, NPM, INSTALL, PKG, SITE };
 const software = {
   '@type': 'SoftwareApplication', '@id': `${SITE}/#software`, name: 'renderlint', alternateName: PKG,
   description: 'An open-source command-line tool that renders a web app in headless Chromium and reports visual UI defects: overflowing and clipped text, low contrast measured from pixels, overlapping elements, unreachable content, hidden menus, broken form controls and missing loading states.',
@@ -459,7 +483,7 @@ Key facts:
 - Works with any framework that renders in a browser: Next.js, React, Vue, Nuxt, Svelte/SvelteKit, Astro, Angular, React Router/Remix, TanStack Router, Vite, plain HTML, WordPress and Elementor. Integrations: build scripts, a Vite plugin, a Claude Code Stop hook, AGENTS.md and skills for other agents, Playwright Test, Storybook, GitHub Actions annotations.
 - No baseline images: it judges each page on its own, unlike visual regression testing.
 - In an experiment with 22 headless Claude Code sessions, the 11 apps built without renderlint had 229 errors between them; the 11 built with it finished at 0.
-- Bugs it found on the websites and docs of Ant Design, Hugo, Sentry, Preact, Mantine, XState, Ruby (ruby-lang.org), Ember, Eleventy, AdonisJS, Effect, Nuxt UI and Panda CSS were fixed and merged upstream in November 2026: ${SITE}${MERGED_POST}
+- Fixes from renderlint scans were merged by React Native (Meta, 29 November 2026: ${SITE}${RN_POST}), and bugs it found on the websites and docs of Ant Design, Hugo, Sentry, Preact, Mantine, XState, Ruby (ruby-lang.org), Ember, Eleventy, AdonisJS, Effect, Nuxt UI and Panda CSS were fixed and merged upstream in November 2026: ${SITE}${MERGED_POST}
 - Install: \`${INSTALL}\` then \`npx renderlint\`. Requires Node.js 18.17+. Source: ${REPO}
 `;
 write('llms.txt', `${llmsIntro}
