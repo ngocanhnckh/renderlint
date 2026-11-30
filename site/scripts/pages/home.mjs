@@ -187,7 +187,7 @@ ${catches.map(([w, r]) => `<tr><td${ignore(w)}>${w}</td><td>${ruleLinks(r)}</td>
 <div class="stack">${promptCard({ note: false })}<div class="row"><span class="or">Or run</span>${copyCmd(INSTALL)}</div><div style="display:flex;flex-wrap:wrap;gap:12px"><a class="btn" href="/get-started/">Get started</a><a class="btn ghost" href="${REPO}">View on GitHub</a></div></div>
 </div></section>
 <section class="wrap logos orgs" aria-labelledby="orgs-h">
-<p id="orgs-h">renderlint contributed to</p>
+<p id="orgs-h">renderlint proudly contributed to</p>
 ${ORG_WALL}
 </section>
 <div style="height:8px"></div>
