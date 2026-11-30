@@ -501,6 +501,42 @@ RL.rule({
       roots.push([el, over]);
     }
     roots.sort((a, b) => b[1] - a[1]);
+    // Nothing visible explains the sideways scroll: a hidden but laid-out element still widens the page. Typical
+    // case: a closed dropdown menu (visibility: hidden or opacity: 0) aligned to the left of a toggle near the
+    // right edge (reactnative.dev's version menu: 86px of page scroll at 320px).
+    const hiddenRoots = [];
+    const explained = roots.length ? roots[0][1] : 0;
+    if (scrolls && scrollW - vw - explained > 1) {
+      const hidden = new Map();
+      for (const el of ctx.elements) {
+        if (culprit.has(el) || RL.isVisible(el) || RL.isIgnored(el, 'viewport-overflow')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        const over = r.right + scrollX - vw;
+        if (over <= explained + 1) continue;
+        let skip = false; // in a fixed layer, or inside a clipping box that fits the viewport: does not widen the page
+        for (let n = el; n && n !== document.body && n !== de && !skip; n = RL.parentOf(n)) {
+          if (RL.cs(n).position === 'fixed') skip = true;
+          else if (n !== el && RL.clips(n, 'x') && n.getBoundingClientRect().right + scrollX <= vw + 1) skip = true;
+        }
+        if (!skip) hidden.set(el, over);
+      }
+      for (const [el, over] of hidden) {
+        const p = RL.parentOf(el);
+        if (p && hidden.has(p) && hidden.get(p) >= over - 1) continue;
+        hiddenRoots.push([el, over]);
+      }
+      hiddenRoots.sort((a, b) => b[1] - a[1]);
+    }
+    for (const [el, over] of hiddenRoots.slice(0, 3)) {
+      const s = RL.cs(el);
+      const how = s.visibility === 'hidden' ? 'visibility: hidden' : +s.opacity === 0 ? 'opacity: 0' : 'hidden';
+      ctx.report({
+        rule: 'viewport-overflow', el,
+        message: 'A hidden element (' + how + ', such as a closed menu) extends ' + Math.round(over) + 'px beyond the ' + vw + 'px viewport, so the page scrolls sideways although nothing visible sticks out. Keep it inside the viewport (for a menu, align it to the right of its toggle) or use display: none while it is closed.',
+        details: { overflow: Math.round(over), viewportWidth: vw, pageScrollWidth: scrollW, hidden: how, width: Math.round(el.getBoundingClientRect().width) },
+      });
+    }
     for (const [el, over] of roots.slice(0, 6)) {
       if (!scrolls) {
         // Page cannot scroll sideways: only content that gets cut off matters.

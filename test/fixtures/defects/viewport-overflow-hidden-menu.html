@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content="viewport-overflow"><title>Closed menu widens the page</title>
+<style>body{font-family:sans-serif;margin:0;color:#111;background:#fff}
+nav{display:flex;gap:16px;align-items:center;padding:12px 16px;border-bottom:1px solid #ddd}
+.dd{position:relative}.dd button{font:inherit;padding:6px 12px;border-radius:99px;border:1px solid #888;background:#fff;color:#111}
+.menu{position:absolute;left:0;top:100%;width:170px;visibility:hidden;background:#fff;border:1px solid #888;list-style:none;margin:0;padding:8px}
+main{padding:16px}</style></head><body>
+<!-- The version menu is closed (visibility: hidden) but still laid out: it ends past a phone's right edge, so the page scrolls sideways. -->
+<nav><b>Docs</b><div class="dd"><button type="button">Guides</button></div><div class="dd" style="margin-left:60px"><button type="button" aria-expanded="false">0.88</button><ul class="menu"><li>Next</li><li>0.88</li><li>0.87</li><li>All versions</li></ul></div></nav>
+<main><h1>FlatList</h1><p>A performant interface for rendering basic, flat lists.</p></main>
+</body></html>
