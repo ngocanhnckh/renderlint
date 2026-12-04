@@ -88,4 +88,4 @@ A menu that opens below a button near the right edge of the screen runs off the 
 
 ### Which other projects merged fixes from these scans?
 
-Eighteen projects in total, including Ant Design, Hugo, Sentry, Preact, Istio, Infer and Buck2 (Meta), choosealicense.com (GitHub), Mantine, XState, Ruby and Effect. The first four are described in [Four layout bugs renderlint found in Ant Design, Mantine, Nuxt UI and Panda CSS](/blog/layout-bugs-fixed-ant-design-mantine-nuxt-ui-panda-css/). The full list is in the [renderlint README](https://github.com/ngocanhnckh/renderlint#fixed-upstream).
+Nineteen projects in total, including Cloudflare's developer docs, Ant Design, Hugo, Sentry, Preact, Istio, Infer and Buck2 (Meta), choosealicense.com (GitHub), Mantine, XState, Ruby and Effect. The first four are described in [Four layout bugs renderlint found in Ant Design, Mantine, Nuxt UI and Panda CSS](/blog/layout-bugs-fixed-ant-design-mantine-nuxt-ui-panda-css/). The full list is in the [renderlint README](https://github.com/ngocanhnckh/renderlint#fixed-upstream).
