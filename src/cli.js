@@ -47,6 +47,7 @@ Options
   --dedupe template|off  share checks between pages that render alike (default: identical renderings only)
   --fail-on error|warn|never
   --format pretty|json|md|github|html
+  --embed-screenshots    --format html: inline screenshots as data: URIs (default: paths relative to .renderlint/)
   --no-screenshots       skip annotated screenshots
   --no-scan              skip the static source scan
   --out <dir>            where to write reports and screenshots (default .renderlint)
@@ -82,7 +83,7 @@ export async function main(argv) {
   const options = {
       serve: { type: 'string' }, url: { type: 'string' }, base: { type: 'string' }, pages: { type: 'string' }, crawl: { type: 'boolean' }, 'no-crawl': { type: 'boolean' },
       'max-pages': { type: 'string' }, viewports: { type: 'string' }, dark: { type: 'boolean' }, light: { type: 'boolean' },
-      rules: { type: 'string' }, stress: { type: 'string' }, 'fail-on': { type: 'string' }, format: { type: 'string' }, json: { type: 'boolean' },
+      rules: { type: 'string' }, stress: { type: 'string' }, 'fail-on': { type: 'string' }, format: { type: 'string' }, json: { type: 'boolean' }, 'embed-screenshots': { type: 'boolean' },
       'no-screenshots': { type: 'boolean' }, 'no-stress': { type: 'boolean' }, 'no-scan': { type: 'boolean' }, config: { type: 'string' }, quiet: { type: 'boolean', short: 'q' },
       verbose: { type: 'boolean' }, 'max-per-rule': { type: 'string' }, out: { type: 'string' },
       globals: { type: 'string', multiple: true }, stories: { type: 'string' },
@@ -141,7 +142,7 @@ export async function main(argv) {
   if (format === 'json') process.stdout.write(JSON.stringify({ ok: result.ok, stats: result.stats, issues: result.issues }, null, 2) + '\n');
   else if (format === 'md') process.stdout.write(formatMarkdown(result) + '\n');
   else if (format === 'github') process.stdout.write(formatGithub(result) + '\n');
-  else if (format === 'html') process.stdout.write(formatHtml(result) + '\n');
+  else if (format === 'html') process.stdout.write(formatHtml(result, { embedScreenshots: !!values['embed-screenshots'] }) + '\n');
   else process.stdout.write('\n' + formatPretty(result, { maxPerRule: values['max-per-rule'] ? +values['max-per-rule'] : 12 }) + '\n');
   return result.ok ? 0 : 1;
 }

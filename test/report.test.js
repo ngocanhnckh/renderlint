@@ -53,11 +53,12 @@ test('every run writes .renderlint/report.html next to report.json', async () =>
 });
 
 test('report.html passes renderlint itself (dogfood)', async () => {
-  // Build a report from the escaping fixture, then lint the report file.
+  // Build a report from the escaping fixture, then lint the report file on
+  // phone and desktop widths, light and dark.
   const res = await run(fixture, { screenshots: true });
   const file = join(out, 'report.html');
   assert.ok(existsSync(file), 'report.html written');
-  const dog = await run(file, { screenshots: false, colorSchemes: ['light', 'dark'] });
+  const dog = await run(file, { screenshots: false, viewports: [375, 1280], colorSchemes: ['light', 'dark'] });
   const errors = dog.issues.filter((i) => i.severity === 'error');
   assert.equal(errors.length, 0, errors.map((i) => `${i.rule}: ${i.message} @ ${i.selector} [${i.viewports}]`).join('\n'));
 });
@@ -91,9 +92,14 @@ test('filters work offline from file:// (severity, rule, page, clear)', async ()
   } finally { await ctx.close(); }
 });
 
-test('formatHtml embeds screenshots as data: URIs when asked', async () => {
+test('formatHtml embeds each screenshot once; findings link to it', async () => {
   const res = await run(fixture, { screenshots: true });
   assert.ok(res.issues.some((i) => i.markers && i.markers.length), 'findings have screenshot markers');
   const html = formatHtml(res, { embedScreenshots: true, cwd: out });
-  assert.ok(html.includes('src="data:image/png;base64,'), 'screenshot inlined as data URI');
+  const dataUris = html.match(/data:image\/png;base64,/g) || [];
+  const files = new Set(res.issues.flatMap((i) => (i.markers || []).map((m) => m.screenshot)));
+  assert.equal(dataUris.length, files.size, 'one inline copy per distinct screenshot');
+  assert.ok(!html.includes('href="data:'), 'no data: links (browsers block navigating to them)');
+  assert.ok(/<figure id="shot-1">/.test(html), 'screenshots are figure anchors');
+  assert.ok(html.includes('href="#shot-1"'), 'findings link to the figure');
 });

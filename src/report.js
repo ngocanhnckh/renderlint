@@ -1,6 +1,7 @@
 // Merges raw findings and formats them for humans and coding agents.
 import { readFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { relative, sep } from 'node:path';
+import { createHash } from 'node:crypto';
 import { RULES, IGNORE_HELP } from './rules-meta.js';
 import { effectiveSeverity, groupKey } from './runner.js';
 
@@ -233,6 +234,9 @@ export function formatGithub(result) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const escJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
+// Report-internal paths (screenshot hrefs, link labels) are always posix,
+// even when the report is generated on Windows.
+const posix = (p) => String(p ?? '').split(sep).join('/');
 
 function shotDataUri(file) {
   try {
@@ -247,7 +251,7 @@ const HTML_CSS = `
 @media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--fg:#e3e7ec;--muted:#9aa5b1;--line:#333a44;--chip:#2a3038;--code:#262c34;--err:#f2b8b5;--errbg:#3a2120;--warnbg:#33290f;--accent:#a8c7fa}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{padding:28px 20px 0}
+header{max-width:1000px;margin:0 auto;padding:28px 20px 0}
 main{max-width:1000px;margin:0 auto;padding:0 20px 64px}
 h1{font-size:1.6rem;margin:0 0 4px}
 h2{font-size:1.15rem;margin:0 0 12px}
@@ -265,7 +269,10 @@ section{background:var(--card);border:1px solid var(--line);border-radius:12px;p
 @media (prefers-color-scheme:dark){#filters select{background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239aa5b1' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center}}
 #filters button{margin-top:4px;padding:9px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
 #count{margin:0;color:var(--muted)}
-table{border-collapse:collapse;margin-top:12px}
+table{border-collapse:collapse}
+/* The summary table is wider than a phone: its wrapper scrolls sideways
+   instead of pushing the page past the viewport. */
+.tablewrap{overflow-x:auto;margin-top:12px}
 th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:600}
 caption{text-align:left;color:var(--muted);padding-bottom:6px}
@@ -284,7 +291,7 @@ li.f[hidden]{display:none}
 .f-fix{margin:6px 0 0;color:var(--muted)}
 .f-shot{margin:10px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 code{background:var(--code);border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
-.shotnum{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:50%;background:var(--err);color:#fff;font-weight:700;padding:0 4px}
+.shotnum{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:50%;background:var(--errbg);color:var(--err);font-weight:700;padding:0 4px}
 a{color:var(--accent)}
 figcaption{color:var(--muted);margin-top:6px}
 figure{margin:12px 0 0}
@@ -343,17 +350,6 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
 
   const findings = issues.map((i) => {
     const meta = RULES[i.rule] || {};
-    // href is relative to report.html (which sits in outputDir), so the file
-    // stays portable next to report.json; embed inlines the PNG instead.
-    const shots = (i.markers || []).slice(0, 2).map((m) => {
-      const rel = relative(config.outputDir || cwd, m.screenshot);
-      return {
-        n: m.n,
-        viewport: m.viewport,
-        href: embedScreenshots ? (shotDataUri(m.screenshot) || rel) : rel,
-        label: rel,
-      };
-    });
     const where = [];
     if (i.pages && i.pages.length) where.push('page ' + i.pages.join(', '));
     if (i.viewports && i.viewports.length) where.push('at ' + i.viewports.slice().sort((a, b) => a - b).map((v) => v + 'px').join(', '));
@@ -375,9 +371,28 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
       pages: i.pages || [],
       fix: meta.fix || '',
       suggestion: i.details && i.details.suggestion ? `use ${i.details.suggestion} (currently ${i.details.fg} on ${i.details.bg})` : '',
-      shots,
+      markers: (i.markers || []).slice(0, 2),
     };
   });
+
+  // Each distinct screenshot is shown once, as <figure id="shot-N">, and the
+  // findings that have a marker on it link to it: without this dedupe every
+  // finding on the same page repeats the same full-page image (and embed
+  // mode would inline the whole PNG once per <img> plus once per <a href>,
+  // blowing the single file up many-fold).
+  const shotIndex = new Map();
+  for (const f of findings) for (const m of f.markers) if (m.screenshot && !shotIndex.has(m.screenshot)) shotIndex.set(m.screenshot, shotIndex.size + 1);
+  const shots = Array.from(shotIndex.entries()).map(([file, id]) => {
+    // href is relative to report.html (which sits in outputDir), so the file
+    // stays portable next to report.json; embed inlines the PNG instead.
+    const rel = posix(relative(config.outputDir || cwd, file));
+    const ms = findings.flatMap((f) => f.markers.filter((m) => m.screenshot === file).map((m) => ({ n: m.n, viewport: m.viewport })));
+    return { id, file, href: embedScreenshots ? (shotDataUri(file) || rel) : rel, label: rel, markers: ms.slice(0, 8), more: ms.length > 8 ? ms.length - 8 : 0 };
+  });
+  const shotRef = (m) => {
+    const id = shotIndex.get(m.screenshot);
+    return { n: m.n, id, label: shots[id - 1].label };
+  };
 
   const errCount = findings.filter((f) => f.severity === 'error').length;
   const warnCount = findings.length - errCount;
@@ -387,7 +402,7 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
     `${pages.length} page(s) × ${vps}${stats.schemes.length > 1 ? ' × ' + stats.schemes.join('/') : ''}, checked in ${(stats.ms / 1000).toFixed(1)}s`,
   ];
   if (p) summaryBits.push(`since the last run: ${p.fixed || 0} fixed, ${p.new || 0} new`);
-  if (b && b.known) summaryBits.push(`${b.known} known finding(s) in ${esc(b.file)} not shown`);
+  if (b && b.known) summaryBits.push(`${b.known} known finding(s) in ${b.file} not shown`);
   if (stats.suppressed) summaryBits.push(`${stats.suppressed} element(s) marked data-renderlint-ignore`);
 
   const itemHtml = (f, idx) => {
@@ -396,21 +411,17 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
       const text = part.text ? ` <span class="f-text" data-renderlint-ignore>“${esc(part.text)}”</span>` : '';
       return `<p class="f-src">${part.prefix || 'at '}<code>${esc(part.code)}</code>${text}</p>`;
     }).join('\n');
-    const shots = f.shots.map((s) => {
-      const cap = esc(s.label) + ' marker #' + s.n + (s.viewport ? ' at ' + s.viewport + 'px' : '');
-      return `<figure><img src="${esc(s.href)}" alt="Screenshot ${esc(s.label)} with renderlint marker ${s.n} on this finding" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
-    }).join('');
-    const shotNums = f.shots.map((s) => `<span class="shotnum" aria-hidden="true">${s.n}</span> <a href="${esc(s.href)}">${esc(s.label.split('/').pop())} #${s.n}</a>`).join(' ');
-    // The whole finding is data quoted from the checked pages: never linted.
-    return `<li class="f" data-renderlint-ignore data-rule="${esc(f.rule)}" data-severity="${esc(f.severity)}" data-pages="${esc(f.pages.join('\n'))}" id="f${idx}">
-<div class="f-head"><span class="sev ${esc(f.severity)}">${f.severity === 'error' ? 'error' : 'warn'}</span><code>${esc(f.rule)}</code><span>${esc(f.summary)}</span>${f.count > 1 ? `<span class="sim">×${f.count} similar elements</span>` : ''}</div>
+    // A finding is renderlint's own structure; only the strings quoted from
+    // the checked page (message, element text) are data and exempt from linting.
+    return `<li class="f" data-rule="${esc(f.rule)}" data-severity="${esc(f.severity)}" data-pages="${esc(f.pages.join('\n'))}" id="f${idx}">
+<div class="f-head"><span class="sev ${esc(f.severity)}">${f.severity === 'error' ? 'error' : 'warn'}</span><code>${esc(f.rule)}</code><span data-renderlint-ignore>${esc(f.summary)}</span>${f.count > 1 ? `<span class="sim">×${f.count} similar elements</span>` : ''}</div>
 <p class="f-msg" data-renderlint-ignore>${esc(f.message)}</p>
 ${srcLines}
 ${f.source ? `<p class="f-src">in ${esc(f.source)}</p>` : ''}
 ${f.where ? `<p class="f-where">${esc(f.where)}</p>` : ''}
 ${f.suggestion ? `<p class="f-fix">fix: ${esc(f.suggestion)}</p>` : ''}
-${f.fix ? `<p class="f-fix">fix: ${esc(f.fix)}</p>` : ''}
-${f.shots.length ? `<p class="f-shot">${shotNums}</p>${shots}` : ''}
+${f.fix ? `<p class="f-fix" data-renderlint-ignore>fix: ${esc(f.fix)}</p>` : ''}
+${f.markers.length ? `<p class="f-shot">${f.markers.map((m) => { const s = shotRef(m); return `<span class="shotnum" aria-hidden="true">${s.n}</span> <a href="#shot-${s.id}">${esc(s.label.split('/').pop())} #${s.n}</a>`; }).join(' ')}</p>` : ''}
 </li>`;
   };
 
@@ -438,7 +449,7 @@ ${f.shots.length ? `<p class="f-shot">${shotNums}</p>${shots}` : ''}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file: 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file: 'self'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(HTML_JS).digest('base64')}'; base-uri 'none'; form-action 'none">
 <title>renderlint report — ${stats.errors} error(s), ${stats.warnings} warning(s)</title>
 <style>${HTML_CSS}</style>
 </head>
@@ -457,13 +468,13 @@ ${f.shots.length ? `<p class="f-shot">${shotNums}</p>${shots}` : ''}
 <li><b>${findings.length}</b> finding(s)</li>
 </ul>
 ${findings.length ? '' : '<p>No UI defects found.</p>'}
-${ruleRows ? `<table>
+${ruleRows ? `<div class="tablewrap"><table>
 <caption>Findings per rule</caption>
 <thead><tr><th scope="col">Rule</th><th scope="col">Errors</th><th scope="col">Warnings</th><th scope="col">What it catches</th></tr></thead>
 <tbody>
 ${ruleRows}
 </tbody>
-</table>` : ''}
+</table></div>` : ''}
 </section>
 ${hasFilters ? `<section id="filters" aria-labelledby="filters-h">
 <h2 id="filters-h">Filter findings</h2>
@@ -480,7 +491,15 @@ ${hasFilters ? `<section id="filters" aria-labelledby="filters-h">
 <ul id="list">
 ${findings.map(itemHtml).join('\n')}
 </ul>
-</section>` : ''}
+</section>${shots.length ? `
+<section id="screenshots" aria-labelledby="screenshots-h">
+<h2 id="screenshots-h">Screenshots</h2>
+${shots.map((s) => {
+  const ms = s.markers.map((m) => '#' + m.n + (m.viewport ? ' at ' + m.viewport + 'px' : '')).join(', ');
+  const cap = esc(s.label) + ' — marker' + (s.markers.length > 1 ? 's' : '') + ' ' + ms + (s.more ? `, +${s.more} more` : '');
+  return `<figure id="shot-${s.id}"><img src="${esc(s.href)}" alt="${cap}" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
+}).join('\n')}
+</section>` : ''}` : ''}
 </main>
 ${hasFilters ? `<script type="application/json" id="renderlint-data">${escJson(filterData)}</script>
 <script>${HTML_JS}</script>` : ''}

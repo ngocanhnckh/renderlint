@@ -4,7 +4,7 @@
 
 ### HTML report
 
-- Every run writes `.renderlint/report.html` next to `report.json`: a single self-contained, Lighthouse-style report you can open from CI artifacts. No external requests (inline CSS, a small inline script), works offline, light and dark via `prefers-color-scheme`, with a summary (pages, errors/warnings per rule), filters by severity, rule and page, and each finding with its rule, severity, message, selector, source, viewports, fix and screenshot marker. Screenshots are referenced relatively by default; the programmatic `formatHtml(result, { embedScreenshots: true })` inlines them as data: URIs. `--format html` prints it to stdout. All page-derived strings are escaped and the file ships a Content-Security-Policy meta; the report passes renderlint itself.
+- Every run writes `.renderlint/report.html` next to `report.json`: a single self-contained, Lighthouse-style report you can open from CI artifacts. No external requests (inline CSS, a small inline script), works offline, light and dark via `prefers-color-scheme`, with a summary (pages, errors/warnings per rule), filters by severity, rule and page, and each finding with its rule, severity, message, selector, source, viewports, fix and screenshot marker. Each distinct screenshot is shown once and findings link to it; screenshots are referenced relatively by default, inlined as data: URIs with the programmatic `formatHtml(result, { embedScreenshots: true })` or the CLI's `--format html --embed-screenshots`. `--format html` prints it to stdout. All page-derived strings are escaped and the file ships a Content-Security-Policy meta; the report passes renderlint itself (phone and desktop widths, light and dark).
 
 ### Adopting it on an existing app
 

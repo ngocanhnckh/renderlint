@@ -1,6 +1,6 @@
 # Does it work? Experiments with real coding-agent sessions
 
-Every run writes its results to `.renderlint/`: `report.json` (machine-readable), `report.md` (for pull requests and docs), `report.html` (a single self-contained file you can open from CI artifacts: no external requests, works offline, light/dark, filterable by severity, rule and page, screenshots linked from `screens/` or inlined with the `embedScreenshots` option) and the annotated screenshots in `screens/`. `--format html` prints the HTML report to stdout like the other formats. The experiments below were scored from `report.json`.
+Every run writes its results to `.renderlint/`: `report.json` (machine-readable), `report.md` (for pull requests and docs), `report.html` (a single self-contained file you can open from CI artifacts: no external requests, works offline, light/dark, filterable by severity, rule and page, screenshots linked from `screens/` or inlined with the `embedScreenshots` option) and the annotated screenshots in `screens/`. `--format html` prints the HTML report to stdout like the other formats; in that mode screenshot `src`s are relative to `.renderlint/` (where the images live), so add `--embed-screenshots` to inline them as data: URIs when the output goes anywhere other than `.renderlint/report.html`. The experiments below were scored from `report.json`.
 
 To find out whether renderlint helps agents ship a correct UI first time, we ran headless **Claude Code** sessions (`claude -p`) that each vibe-coded a frontend from a single prompt, in two conditions:
 
