@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Images
+
+- New warnings: `unsized-image` finds visible images, video posters and iframes without dimensions, an aspect ratio or a fixed-height layout that can reserve their space before loading; `image-resolution` finds raster images enlarged far beyond their source pixels. SVGs, deliberate pixel-art scaling, tiny images and responsive `srcset` images are left alone.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.

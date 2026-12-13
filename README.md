@@ -142,7 +142,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 | A dropdown arrow on the border, a checkbox floating above its label, an icon over the placeholder, a squashed input, mismatched heights | `dropdown-arrow`, `checkbox-layout`, `input-icon-overlap`, `squashed-control`, `control-height-mismatch`, `icon-misaligned` |
 | 🚀✨✅ emoji instead of a proper icon set | `emoji` (rendered DOM and source files) |
 | `undefined`, `NaN`, `[object Object]`, `Invalid Date`, lorem ipsum | `placeholder-text` |
-| Broken or stretched images, giant unsized SVG icons | `broken-image`, `image-distortion`, `oversized-icon` |
+| Images that shift layout while loading, look blurry when enlarged, are broken or stretched, giant unsized SVG icons | `unsized-image`, `image-resolution`, `broken-image`, `image-distortion`, `oversized-icon` |
 | `alert("Saved!")`, `confirm("Delete?")` instead of the app's own toast or modal | `native-dialog` |
 | A card that stays blank while its data loads, then pops in; content that jumps when it arrives | `loading-state`, `layout-shift` |
 | With `--ux`: a click with no response for a second, a failed save nobody is told about, a double submit, a dead button, a freeze, an empty list with no message, a modal that ignores Escape, a Back button that doesn't go back | `action-feedback`, `error-feedback`, `double-submit`, `dead-control`, `ui-freeze`, `slow-render`, `empty-state`, `dialog-focus`, `back-navigation` |

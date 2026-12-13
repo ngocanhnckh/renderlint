@@ -1691,14 +1691,168 @@ RL.rule({
   },
 });
 
+function isSvgImage(el) {
+  const src = el.currentSrc || el.src || el.getAttribute('src') || '';
+  return /\.svg(\?|#|$)|^data:image\/svg/i.test(src);
+}
+
+function imageContentSize(el) {
+  const s = RL.cs(el), r = el.getBoundingClientRect();
+  const x = (parseFloat(s.paddingLeft) || 0) + (parseFloat(s.paddingRight) || 0) + (parseFloat(s.borderLeftWidth) || 0) + (parseFloat(s.borderRightWidth) || 0);
+  const y = (parseFloat(s.paddingTop) || 0) + (parseFloat(s.paddingBottom) || 0) + (parseFloat(s.borderTopWidth) || 0) + (parseFloat(s.borderBottomWidth) || 0);
+  return { w: Math.max(0, r.width - x), h: Math.max(0, r.height - y) };
+}
+
+// ---------------------------------------------------------------------------
+// Specified (cascaded) style of an element, read from the CSSOM: computed styles
+// always resolve height/width to px, so they cannot tell an explicit `height:150px`
+// apart from `height:auto`. Both style rules whose selector matches (without a
+// conditional group that cannot apply here: min-width above the viewport, hover,
+// print...) and the element's own inline style participate; the later declaration
+// wins, which is right in the overwhelmingly common case of one matching rule.
+function specifiedStyle(el) {
+  const out = {};
+  const props = ['width', 'height', 'aspect-ratio', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'display', 'flex-grow', 'flex-basis', 'align-self'];
+  const mqFails = (t) => {
+    t = String(t || '').trim();
+    if (!t) return false;
+    if (!/^(all|screen)(\s|$)/i.test(t) && !/^\(/.test(t)) return true; // print, speech...
+    try { return !matchMedia(t).matches; } catch (e) { return false; }
+  };
+  const condFails = (r) => {
+    if (r.media) return mqFails(r.media.mediaText);
+    if (r.conditionText) {
+      if (!CSS.supports || !CSS.supports(r.conditionText)) return true;
+      const m = r.conditionText.match(/\((min|max)-width\s*:\s*([\d.]+)(px|r?em)\)/);
+      if (m) { const px = +m[2] * (m[3] === 'px' ? 1 : 16); if (m[1] === 'min' ? px > innerWidth : px < innerWidth) return true; }
+    }
+    return false;
+  };
+  const visit = (rules, dead, depth) => {
+    if (!rules || depth > 8) return;
+    for (const r of rules) {
+      if (r.cssRules && !r.selectorText) { visit(r.cssRules, dead || condFails(r), depth + 1); continue; }
+      if (dead || !r.selectorText || !r.style) continue;
+      let sel = r.selectorText;
+      if (sel.includes(':')) {
+        // Pseudo-elements are rare on replaced elements; any other pseudo-class
+        // (:hover, :focus, :nth-child...) makes the rule conditional: skip it.
+        if (!/::[a-z-]+/i.test(sel)) continue;
+        sel = sel.replace(/::[a-z-]+(\([^)]*\))?/gi, '');
+        if (sel.includes(':')) continue;
+      }
+      try { if (!el.matches(sel)) continue; } catch (e) { continue; }
+      for (const p of props) {
+        const v = r.style.getPropertyValue(p);
+        if (v && !/var\(/.test(v)) out[p] = v.trim().toLowerCase();
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    if (sheet.ownerNode && sheet.ownerNode.id === '__renderlint_pe') continue;
+    if (sheet.media && mqFails(sheet.media.mediaText)) continue;
+    let rules;
+    try { rules = sheet.cssRules; } catch (e) { continue; } // cross-origin sheet
+    visit(rules, false, 0);
+  }
+  for (const p of props) {
+    const v = el.style.getPropertyValue(p);
+    if (v && !/var\(/.test(v)) out[p] = v.trim().toLowerCase();
+  }
+  return out;
+}
+
+// The element's height is fixed by CSS, not by the loaded resource: an explicit
+// height, an absolutely/fixed positioned box with both vertical insets, a flex
+// item stretched across a fixed-height row, or a row track of a fixed-height grid.
+function hasFixedHeightLayout(el, spec) {
+  const pos = spec.position;
+  if (pos === 'absolute' || pos === 'fixed') return true; // out of flow: loading it pushes nothing
+  const h = spec.height;
+  if (h && h !== 'auto') {
+    if (!/^-?[\d.]+%$/.test(h)) return true;
+    const p = RL.parentOf(el);
+    if (p) {
+      const ph = specifiedStyle(p).height;
+      if (ph && ph !== 'auto') return true; // resolves against a definite parent height
+      if (el.getBoundingClientRect().height >= p.getBoundingClientRect().height * 0.98) return true; // already the full parent: nothing to grow into
+    }
+  }
+  const inset = spec.inset || '';
+  const top = spec.top, bottom = spec.bottom;
+  const bothInset = (inset && !/\bauto\b/.test(inset)) || ((top && top !== 'auto') && (bottom && bottom !== 'auto'));
+  const p = RL.parentOf(el);
+  if (p && bothInset && spec.position === 'relative') return true; // CSS2.1: both insets honoured, height constrained
+  if (p && h !== 'auto') {
+    const pd = RL.cs(p).display;
+    if (/^(flex|inline-flex)$/.test(pd) && RL.cs(p).flexDirection.startsWith('row') && /stretch/.test(spec['align-self'] || RL.cs(p).alignItems)) {
+      const ph = specifiedStyle(p).height;
+      if (ph && ph !== 'auto') return true;
+    }
+    if (/^(grid|inline-grid)$/.test(pd) && RL.cs(p).gridTemplateRows !== 'none') {
+      const ph = specifiedStyle(p).height;
+      if (ph && ph !== 'auto') return true;
+    }
+  }
+  return false;
+}
+
+RL.rule({
+  id: 'unsized-image',
+  run(ctx) {
+    for (const el of ctx.elements) {
+      const tag = el.tagName;
+      if (!((tag === 'IMG') || (tag === 'VIDEO' && el.getAttribute('poster')) || tag === 'IFRAME')) continue;
+      if (!RL.isVisible(el) || RL.isIgnored(el, 'unsized-image')) continue;
+      const size = imageContentSize(el);
+      if (Math.max(size.w, size.h) < 48) continue;
+      if (el.hasAttribute('width') && el.hasAttribute('height')) continue;
+      const spec = specifiedStyle(el);
+      const ar = spec['aspect-ratio'];
+      if (ar && ar !== 'auto') continue;
+      if (hasFixedHeightLayout(el, spec)) continue;
+      ctx.report({
+        rule: 'unsized-image', el,
+        message: '<' + tag.toLowerCase() + '> has no width/height, aspect-ratio, or fixed height, so loading it can shift the layout.',
+      });
+    }
+  },
+});
+
+// ---------------------------------------------------------------------------
+RL.rule({
+  id: 'image-resolution',
+  run(ctx) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    for (const el of ctx.elements) {
+      if (el.tagName !== 'IMG' || !RL.isVisible(el) || !el.naturalWidth || !el.naturalHeight) continue;
+      if (RL.isIgnored(el, 'image-resolution') || isSvgImage(el)) continue;
+      const s = RL.cs(el);
+      if (/pixelated|crisp-edges/.test(s.imageRendering)) continue;
+      // A responsive source set may select a larger asset at another viewport/DPR.
+      // Do not guess which candidate the author intended from its URL.
+      if (el.getAttribute('srcset')) continue;
+      const size = imageContentSize(el);
+      if (Math.max(size.w, size.h) < 64) continue;
+      const requiredW = size.w * dpr, requiredH = size.h * dpr;
+      if (el.naturalWidth >= requiredW * 0.75 && el.naturalHeight >= requiredH * 0.75) continue;
+      const shownW = Math.round(size.w), shownH = Math.round(size.h);
+      ctx.report({
+        rule: 'image-resolution', el,
+        message: 'Image is ' + el.naturalWidth + '×' + el.naturalHeight + 'px but shown at ' + shownW + '×' + shownH + 'px; serve at least ' + Math.ceil(requiredW) + '×' + Math.ceil(requiredH) + ' (srcset).',
+        details: { natural: [el.naturalWidth, el.naturalHeight], rendered: [shownW, shownH], required: [Math.ceil(requiredW), Math.ceil(requiredH)] },
+      });
+    }
+  },
+});
+
 RL.rule({
   id: 'image-distortion',
   run(ctx) {
     for (const el of ctx.elements) {
       if (el.tagName !== 'IMG' || !RL.isVisible(el) || !el.naturalWidth || !el.naturalHeight) continue;
       if (RL.isIgnored(el, 'image-distortion')) continue;
-      const src = el.currentSrc || el.src || '';
-      if (/\.svg(\?|#|$)|^data:image\/svg/i.test(src)) continue;
+      if (isSvgImage(el)) continue;
       const s = RL.cs(el);
       if (s.objectFit && s.objectFit !== 'fill') continue;
       const pl = parseFloat(s.paddingLeft) + parseFloat(s.paddingRight) + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth);
