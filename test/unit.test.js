@@ -169,3 +169,24 @@ test('image-sizing-pseudo fires unsized-image on the video poster specifically (
     assert.ok(hits.some((i) => /#tp_plain/.test(i.selector)), 'expected the plain unsized <img> to be reported: ' + JSON.stringify(hits));
   } finally { await browser.close(); }
 });
+
+test('unsized-image stays fast on deep trees (300 images at depth 20)', async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC';
+    const imgs = Array.from({ length: 300 }, () => '<div>'.repeat(20) + '<img src="' + png + '" style="width:100%" alt="x">' + '</div>'.repeat(20)).join('');
+    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width">' + imgs);
+    await page.evaluate(() => Promise.all(Array.from(document.images).map((i) => i.complete ? 1 : new Promise((r) => { i.onload = i.onerror = r; }))));
+    await page.addScriptTag({ content: analyzerSource() });
+    const out = await page.evaluate(() => {
+      const rules = Object.fromEntries(window.__renderlint.rules.map((r) => [r.id, r.id === 'unsized-image' ? 'warn' : 'off']));
+      const res = window.__renderlint.analyze({ noScroll: true, rules });
+      return { ms: res.meta.timings['unsized-image'], hits: res.issues.filter((i) => i.rule === 'unsized-image').length };
+    });
+    assert.equal(out.hits, 300, 'every unsized image must be found even at depth 20');
+    // One contained layout per image, not two per ancestor: 300 images must stay well under 1s
+    // (the per-ancestor probe took ~54s on such a tree).
+    assert.ok(out.ms < 1000, 'unsized-image took ' + out.ms + 'ms for 300 images at depth 20 (limit 1000ms)');
+  } finally { await browser.close(); }
+});

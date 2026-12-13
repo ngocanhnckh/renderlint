@@ -1705,34 +1705,48 @@ function imageContentSize(el) {
 // ---------------------------------------------------------------------------
 // Does the element's rendered height depend on its resource's intrinsic size?
 // The browser answers this itself: size containment (contain: size) makes the
-// box ignore its natural dimensions, so if the height still changes when we
-// vary contain-intrinsic-size between 1px and 1000px, the height comes from
-// the media (unsized); if it stays put, CSS reserved it. The cascade is never
-// read by renderlint: nesting, @container, shadow DOM, adopted and cross-origin
-// stylesheets, specificity and !important are all applied by the engine itself.
+// box ignore its natural dimensions, so if the height still changes when the
+// intrinsic height is set to 1px, the height comes from the media (unsized);
+// if it stays put, CSS reserved it. The cascade is never read by renderlint:
+// nesting, @container, shadow DOM, adopted and cross-origin stylesheets,
+// specificity and !important are all applied by the engine itself.
 // Width/height attributes still apply under containment via aspect-ratio: auto w/h.
 //
-// Synchronous, no network: two forced layouts per candidate, and the original
+// While the element is contained, the same forced layout also answers "could
+// the resource push anything down?": the height of every block-level ancestor
+// is read before (c0) and during (c1) the probe, all free once the first read
+// has forced layout. contain:size does not apply to inline or table-internal
+// boxes (an <a>, <span>, <picture> or <td> around the img returns equal
+// heights under a per-ancestor probe and used to read as a "fixed cap"), so
+// only ancestors the media can actually size are compared: display inline,
+// contents, table-row/cell/group and ruby boxes are skipped over.
+//
+// Synchronous, no network: one forced layout per candidate, and the original
 // style attribute is restored immediately (before any paint; the run's stress
-// pass mutating text is the precedent for MutationObservers possibly seeing the
-// toggle). Returns { tracksMedia, h1, h2 } (h1/h2 are the rendered heights at
-// the 1px/1000px intrinsic heights), or null (probe impossible: zero width).
+// pass mutating text is the precedent for MutationObservers possibly seeing
+// the toggle). Returns { tracksMedia, el, h0, caps } with tracksMedia true
+// when the element's own height follows the media, h0 its rendered height,
+// and caps the block-level ancestors with their before/during heights, or
+// null (probe impossible: zero width).
 RL.heightFollowsMedia = function heightFollowsMedia(el) {
   const r = el.getBoundingClientRect();
   const w = r.width, h0 = r.height;
   if (w <= 0 || h0 <= 0) return null;
+  const caps = [];
+  for (let p = RL.parentOf(el); p && p !== document.body && p !== document.documentElement; p = RL.parentOf(p)) {
+    if (probeIgnores(p)) continue;
+    caps.push({ el: p, c0: p.getBoundingClientRect().height, c1: 0 });
+  }
   const saved = el.getAttribute('style');
   try {
-    const probe = (ih) => {
-      el.style.setProperty('contain', 'size', 'important');
-      el.style.setProperty('contain-intrinsic-size', w + 'px ' + ih + 'px', 'important');
-      return el.getBoundingClientRect().height;
-    };
-    const h1 = probe(1), h2 = probe(1000);
+    el.style.setProperty('contain', 'size', 'important');
+    el.style.setProperty('contain-intrinsic-size', w + 'px 1px', 'important');
+    const h1 = el.getBoundingClientRect().height;
+    for (const c of caps) c.c1 = c.el.getBoundingClientRect().height;
     const tol = Math.max(1, h0 * 0.02);
-    // Reserved only if both probes reproduce the rendered height: a partly
+    // Reserved only if the probe reproduces the rendered height: a partly
     // constrained box (e.g. only max-height) counts as tracking the media.
-    return { tracksMedia: !(Math.abs(h1 - h0) <= tol && Math.abs(h2 - h0) <= tol), h1, h2 };
+    return { tracksMedia: Math.abs(h1 - h0) > tol, el, h0, caps };
   } finally {
     // Read the attribute back first: Chromium syncs style attribute changes to
     // the attribute lazily, so a bare removeAttribute would leave style="" behind.
@@ -1741,34 +1755,49 @@ RL.heightFollowsMedia = function heightFollowsMedia(el) {
   }
 };
 
-// True when the probe measurements place el inside a box whose height cannot
-// grow: an overflow-clipping ancestor that keeps a fixed height (its own probe
-// values h1/h2 both land at the same height, e.g. a cropped hero at height:200px
-// or a fixed-height grid track), or a box whose content box is a no-op for the
-// resource (h2 == 1px: nothing grows below it, e.g. an intrinsic-ratio grid row).
-// Deliberate patterns the resource cannot push further down → silence.
-function isCroppedOrNoopBox(probe) {
-  return probe.h2 <= 1.5 || (probe.h1 === probe.h2 && probe.h1 > 1.5);
+// Size containment does not apply to these display types (CSS Contain 2):
+// the media cannot size such a box, so its probe readings prove nothing.
+function probeIgnores(el) {
+  const d = RL.cs(el).display;
+  return d === 'inline' || d === 'contents' || /^(table-(row|row-group|header-group|footer-group|cell)|ruby)/.test(d);
 }
 
-// The element can never grow taller than it renders now: an ancestor caps its
-// box at a height the resource cannot grow (a fixed-height grid track, a flex
-// row of fixed height), optionally clipping the overflow (a cropped hero/card
-// image). Computed height is always px, so "fixed" cannot be read off it; ask
-// the engine instead: run the probe's contain-intrinsic-size measurements on
-// the ancestor. If its height stays put between the 1px and 1000px intrinsic
-// heights, the resource cannot push content further down. An overflow-x:hidden
-// wrapper (overflow-y computes to auto) or rounded card has its own content
-// height, so it tracks the media and does NOT count as a cap.
-function clippedByAncestor(el) {
-  for (let p = RL.parentOf(el); p && p !== document.body && p !== document.documentElement; p = RL.parentOf(p)) {
-    const s = RL.cs(p);
-    const probe = RL.heightFollowsMedia(p);
-    if (probe && isCroppedOrNoopBox(probe)) return true;
-    if (/\b(hidden|scroll|auto|clip)\b/.test(s.overflowY) && s.maxHeight !== 'none') return true;
-    // A visible-overflow ancestor whose height is capped only by its CONTENT
-    // (e.g. a tall sibling sharing a stretch-sized grid row) is not proof: the
-    // img would still replace that content on load.
+// Could the media still push something down, given the probe's ancestor
+// readings? Silence only when the measurements prove it cannot: some
+// block-level ancestor keeps the same height with the resource at its natural
+// size and at 1px (a deliberate cap: a fixed-height grid track, a flex row of
+// fixed height, a cropped hero), the media already fills that cap (it cannot
+// grow further before overflow), and nothing the media can push sits below it
+// inside the cap (a caption under the img, the next section of an app shell —
+// those visibly shift on load even when the page itself does not). An
+// unchanged cap whose height the media does not fill (a stretch-sized grid
+// row held up by a tall sibling, a fixed box taller than the img) is not a
+// deliberate reservation FOR the media and does not count. A cap that
+// hard-clips (overflow-y hidden/clip) hides any push below; a scroller
+// (auto/scroll) does not — content shifting inside a scrollport still shifts.
+function cappedByAncestor(probe) {
+  for (const c of probe.caps) {
+    if (Math.abs(c.c1 - c.c0) > Math.max(1, c.c0 * 0.02)) continue; // height follows the media: not a cap
+    if (probe.h0 < c.c0 - Math.max(1, c.c0 * 0.02)) continue; // room the media has not taken: the box was not sized for it
+    if (!/^(hidden|clip)$/.test(RL.cs(c.el).overflowY) && pushableBelow(probe.el, c.el)) continue;
+    return true;
+  }
+  return false;
+}
+
+// Any in-flow content after the media, inside the cap, that loading pushes
+// down? Walk the media's chain up to the cap: a later sibling at any level is
+// pushed when the media's height grows. Text counts too (an anonymous box
+// shifts like an element); absolutely-positioned boxes do not.
+function pushableBelow(el, cap) {
+  for (let n = el; n && n !== cap; n = RL.parentOf(n)) {
+    for (let sib = n.nextSibling; sib; sib = sib.nextSibling) {
+      if (sib.nodeType === 3) { if (sib.textContent.trim()) return true; continue; }
+      if (sib.nodeType !== 1) continue;
+      const s = RL.cs(sib);
+      if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue;
+      if (sib.getBoundingClientRect().height > 0) return true;
+    }
   }
   return false;
 }
@@ -1811,8 +1840,7 @@ RL.rule({
       if (tag === 'IMG' && el.parentElement && el.parentElement.tagName === 'PICTURE' &&
         Array.from(el.parentElement.querySelectorAll('source')).some((src) => attrDim(src, 'width') && attrDim(src, 'height'))) continue;
       const probe = RL.heightFollowsMedia(el);
-      if (probe && (probe.tracksMedia || isCroppedOrNoopBox(probe)) && clippedByAncestor(el)) continue;
-      if (probe && probe.tracksMedia) {
+      if (probe && probe.tracksMedia && !cappedByAncestor(probe)) {
         ctx.report({
           rule: 'unsized-image', el,
           message: '<' + tag.toLowerCase() + '> has no width/height, aspect-ratio, or fixed height, so loading it can shift the layout.',
