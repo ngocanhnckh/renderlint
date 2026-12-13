@@ -107,6 +107,8 @@ export async function launchBrowser({ log = () => {}, executablePath, cdp } = {}
   const { chromium } = await import('playwright');
   const args = ['--disable-dev-shm-usage', '--font-render-hinting=none', '--hide-scrollbars', '--disable-lcd-text'];
   // Playwright launches Chromium with --disable-back-forward-cache; without it the --ux bfcache check can read why Back can't restore a page.
+  // Note: with the cache on, a goBack()/goForward() that restores the page fires no 'load' event — history
+  // navigation must always use waitUntil: 'commit', or it waits for 'load' until the navigation timeout (30s).
   const launchOpts = { headless: true, args, ignoreDefaultArgs: ['--disable-back-forward-cache'] };
   const attempts = [];
   if (executablePath || process.env.RENDERLINT_CHROME) attempts.push(executablePath || process.env.RENDERLINT_CHROME);

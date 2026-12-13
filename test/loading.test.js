@@ -2,7 +2,8 @@
 // their data from orders.json, held / failed / mocked by renderlint.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../src/index.js';
@@ -17,7 +18,7 @@ before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
 const run = (file, extra = {}, log) => check({
-  targets: [join(dir, file)], browser, scan: false, configFile: false, cwd: join(here, '.tmp'), ...(log ? { log } : {}),
+  targets: [/^https?:\/\//.test(file) ? file : join(dir, file)], browser, scan: false, configFile: false, cwd: join(here, '.tmp'), ...(log ? { log } : {}),
   config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, ...extra },
 });
 const UX_RULES = ['loading-state', 'layout-shift', 'action-feedback', 'ui-freeze', 'error-feedback', 'double-submit', 'dead-control', 'slow-render', 'empty-state', 'dialog-focus', 'back-navigation', 'bfcache'];
@@ -140,17 +141,67 @@ test('--ux: Back after an in-app link: a replaced history entry, or a page that 
   assert.match(b.find((i) => i.details.action === 'Billing').message, /popstate/);
 });
 
-test('--ux: a page that can\'t be restored from the back/forward cache: bfcache, naming the reason; a pagehide page is fine', async () => {
-  const bad = await run('bfcache.html', { ux: true, viewports: [1280] });
-  const b = found(bad).filter((i) => i.rule === 'bfcache');
-  assert.equal(b.length, 1, dump(bad));
-  assert.equal(b[0].severity, 'warn');
-  assert.match(b[0].message, /unload/);
-  assert.match(b[0].message, /pagehide/);
-  assert.deepEqual(b[0].details.reasons, ['UnloadHandlerExistsInMainFrame']);
+test('--ux: Back reloads instead of restoring from the back/forward cache: bfcache names the blocker; restorable pages stay silent', async () => {
+  // The blocker a current Chrome really acts on (headless shell and full Chrome alike, measured on
+  // Chromium 156/159): the page is served with Cache-Control: no-store AND changes a cookie on every
+  // view (CacheControlNoStoreCookieModified). A no-store page that doesn't touch cookies restores fine,
+  // and so does a page that touches cookies without no-store. renderlint's static server doesn't send
+  // no-store for HTML, so the defect page is served with it from this tiny server, as a real site would.
+  const noStore = createServer((req, res) => {
+    const f = req.url === '/_style.css' ? '_style.css' : 'bfcache.html';
+    res.writeHead(200, { 'content-type': f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...(f.endsWith('.html') ? { 'cache-control': 'no-store' } : {}) });
+    res.end(readFileSync(join(dir, f)));
+  });
+  await new Promise((r) => noStore.listen(0, '127.0.0.1', r));
+  try {
+    const bad = await run(`http://127.0.0.1:${noStore.address().port}/`, { ux: true, viewports: [1280] });
+    const b = found(bad).filter((i) => i.rule === 'bfcache');
+    assert.equal(b.length, 1, dump(bad));
+    assert.equal(b[0].severity, 'warn');
+    assert.match(b[0].message, /no-store/);
+    assert.match(b[0].message, /cookie/);
+    assert.match(b[0].message, /Back reloads/);
+    assert.deepEqual(b[0].details.reasons, ['CacheControlNoStoreCookieModified']);
+  } finally { noStore.close(); }
+  // same page without the cookie churn, and the defect page served without no-store: both restore, nothing reported
   const ok = await run('bfcache-ok.html', { ux: true, viewports: [1280] });
   assert.deepEqual(found(ok).filter((i) => i.rule === 'bfcache'), [], dump(ok));
+  const churn = await run('bfcache.html', { ux: true, viewports: [1280] });
+  assert.deepEqual(found(churn).filter((i) => i.rule === 'bfcache'), [], dump(churn));
 });
+
+test('--ux: the bfcache check with a full Chrome as well (RENDERLINT_CHROME set): same finding, not just the shell', async (t) => {
+  // Full Chrome restores pages the headless shell can't (unload handlers, no-store alone, open
+  // connections): the rule must fire there too, not only on shell-only reasons. Set RENDERLINT_CHROME
+  // to a full Chrome binary (npx playwright install chromium → ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)
+  // to run this; with only the bundled headless shell there is nothing extra to check, so it skips.
+  const exe = process.env.RENDERLINT_CHROME;
+  if (!exe || !existsSync(exe)) return t.skip('needs RENDERLINT_CHROME=<full Chrome binary> (the bundled headless shell never restores, so it cannot distinguish)');
+  if (await isShellOnly(exe)) return t.skip('RENDERLINT_CHROME points at a headless shell, not a full Chrome');
+  const b = await launchBrowser({ executablePath: exe });
+  const noStore = createServer((req, res) => {
+    const f = req.url === '/_style.css' ? '_style.css' : 'bfcache.html';
+    res.writeHead(200, { 'content-type': f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...(f.endsWith('.html') ? { 'cache-control': 'no-store' } : {}) });
+    res.end(readFileSync(join(dir, f)));
+  });
+  await new Promise((r) => noStore.listen(0, '127.0.0.1', r));
+  try {
+    const res = await check({ targets: [`http://127.0.0.1:${noStore.address().port}/`], browser: b, scan: false, configFile: false, cwd: join(here, '.tmp'),
+      config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [1280], colorSchemes: ['light'], sweep: false, stress: false, ux: true } });
+    const bf = found(res).filter((i) => i.rule === 'bfcache');
+    assert.equal(bf.length, 1, dump(res));
+    assert.deepEqual(bf[0].details.reasons, ['CacheControlNoStoreCookieModified']);
+    const ok = await check({ targets: [join(dir, 'bfcache-ok.html')], browser: b, scan: false, configFile: false, cwd: join(here, '.tmp'),
+      config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [1280], colorSchemes: ['light'], sweep: false, stress: false, ux: true } });
+    assert.deepEqual(found(ok).filter((i) => i.rule === 'bfcache'), [], dump(ok));
+  } finally { noStore.close(); await b.close(); }
+});
+
+// A full Chrome answers about:version with a product name; the headless shell identifies as HeadlessChrome.
+async function isShellOnly(exe) {
+  const b = await launchBrowser({ executablePath: exe });
+  try { return /Headless/i.test(await b.version()); } finally { await b.close(); }
+}
 
 test('--ux: a filter dropdown that refetches with no sign of it: action-feedback', async () => {
   const res = await run('select.html', { ux: true, viewports: [1280] });

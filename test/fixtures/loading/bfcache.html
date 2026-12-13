@@ -2,13 +2,13 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Catalog</title><link rel="stylesheet" href="_style.css"></head>
 <body><main><h1>Catalog</h1>
-<!-- The defect: the page can't be restored from the back/forward cache, so after opening a product and pressing Back the
-     user waits for a full reload and loses their scroll position and filters. Here the blocker is an `unload` handler
-     (and a never-closed BroadcastChannel/IndexedDB-style lock if unload is already ignored by this Chrome: pick a blocker that
-     the bundled Chromium really reports via Page.backForwardCacheNotUsed). Lighthouse: `bf-cache` audit. -->
+<!-- The defect: Back reloads the page instead of restoring it from the back/forward cache, so after opening
+     a product the user waits for a full reload and loses their scroll position and filters. The blocker: the
+     page is served with Cache-Control: no-store AND it changes a cookie on every view (below, a session
+     timestamp via document.cookie) — the one combination a current Chrome really keeps out of the cache
+     (Chrome reports it as CacheControlNoStoreCookieModified). The test serves this fixture with no-store
+     from its own tiny server (renderlint's static server doesn't send no-store for HTML). Lighthouse: `bf-cache` audit. -->
 <div class="card"><a href="back.html">Open the first product</a></div>
 </main>
-<script>
-addEventListener('unload', () => { navigator.sendBeacon && navigator.sendBeacon('/analytics', 'left'); });
-</script>
+<script>document.cookie = 'rl_session=' + Date.now();</script>
 </body></html>

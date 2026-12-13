@@ -37,26 +37,29 @@ const SUBMIT_LABEL = /\b(save|submit|send|pay|purchase|checkout|check out|place 
 const DESTRUCTIVE_LABEL = /\b(delete|remove|destroy|erase|wipe|deactivate|disable account|close account|unsubscribe|revoke|cancel (subscription|plan|order|account|membership)|refund|reset)\b/i;
 const secs = (ms) => (ms / 1000).toFixed(1).replace(/\.0$/, '') + 's';
 
-// bfcache: what Chrome reports (CDP Page.backForwardCacheNotUsed) is not under the page's control and
-// is never reported — the harness / browser itself (circumstantial, headless), or the environment.
-const BFCACHE_SKIP = /^(Circumstantial|BrowsingInstanceNotSwapped|BackForwardCacheDisabled|BackForwardCacheDisabledForDelegate|BackForwardCacheDisabledByCommandLine|MainResourceHasCacheControlNoStore|JsNetworkRequestReceivedCacheControlNoStoreResource|CacheControlNoStore|NotMainFrame|.*Extension.*|GrantedMediaStreamAccess|WebView.*|ContentIsolated)/i;
-// plain-language fix per Chrome reason id (notRestoredReasons / CDP)
+// bfcache: reasons the harness or the browser itself reports, never the page's fault (the headless
+// shell can't restore at all and says so with these; routing/CDP/request-control never leaked in
+// probes). No-store main-resource reasons are not here: with the page's own no-store + cookie change,
+// Chrome reports only CacheControlNoStoreCookieModified, the one reason below that IS reported.
+const BFCACHE_SKIP = /^(Circumstantial|BrowsingInstanceNotSwapped|BackForwardCacheDisabled|BackForwardCacheDisabledForDelegate|BackForwardCacheDisabledByCommandLine|NotMainFrame|.*Extension.*|GrantedMediaStreamAccess|WebView.*|ContentIsolated)/i;
+// The only reason reported: the one that blocks restoration in a current full Chrome, not just in the
+// headless shell, and that the page itself causes. Measured (headless Chromium shell 156, full Chrome
+// 159, navigate away and back): full Chrome restores pages with an unload handler, WebSocket,
+// BroadcastChannel, IndexedDB, Web Locks, SharedWorker, RTCPeerConnection, an in-flight request, or
+// plain Cache-Control: no-store; only a no-store page that also changes cookies stays out of the cache
+// (as CacheControlNoStoreCookieModified), and the shell reports it too.
+const BFCACHE_REPORT = /^CacheControlNoStore(?:HTTPOnly)?CookieModified$/i;
 const BFCACHE_ADVICE = [
-  [/^unload/i, 'the page registers an `unload` handler. Move its work to `pagehide` (`addEventListener(\'pagehide\', …)`), which doesn\'t block the cache; for analytics use `navigator.sendBeacon` on `pagehide` or `visibilitychange`'],
-  [/cachecontrolnostore|cache-control: no-store/i, 'the main page is served with `Cache-Control: no-store`, which keeps it out of the cache. Serve the HTML without `no-store` (for example `no-cache`, which still revalidates) if it isn\'t sensitive, or accept the reload for pages that must stay private'],
-  [/websocket|webtransport|webserial|webbluetooth|webusb|webhid|openconnection|connection/i, 'the page keeps an open connection (WebSocket, WebTransport, serial/Bluetooth/USB). Close it on `pagehide` and reopen it on `pageshow` (`event.persisted` tells you the page came back from the cache)'],
-  [/broadcastchannel|sharedworker/i, 'the page uses a BroadcastChannel or SharedWorker that stays open. Close it on `pagehide` and reopen on `pageshow`'],
-  [/indexeddb|weblock|lock/i, 'an IndexedDB transaction or a Web Lock is held open. Let transactions finish and release locks on `pagehide`'],
-  [/windowopener|window\.opener|opener/i, 'another tab holds `window.opener` to this page (it was opened by a link without `rel="noopener"`). Add `rel="noopener"` to links that open new tabs'],
-  [/serviceworker|service worker/i, 'a service worker version in use keeps the page out of the cache in some cases; keep the service worker simple and up to date'],
-  [/plugins|plugin/i, 'the page uses a plugin (a PDF viewer or a Flash-era embed), which blocks the cache'],
-  [/fetch|request in flight|outstanding|networkrequest/i, 'the page navigates away while a request is still in flight. Let requests finish before the user leaves, or cancel them on `pagehide`'],
+  [/^CacheControlNoStoreHTTPOnlyCookieModified$/i, 'the page is served with `Cache-Control: no-store` and the server sets or changes an HTTP-only cookie (Set-Cookie) on page views. Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view'],
+  [/^CacheControlNoStoreCookieModified$/i, 'the page is served with `Cache-Control: no-store` and it sets or changes a cookie (document.cookie, or Set-Cookie with the page). Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view'],
 ];
 
-// The bfcache check: navigate away to a same-origin page and back, and read why Chrome couldn't
-// restore the page from the back/forward cache (CDP Page.backForwardCacheNotUsed, Chrome's own list).
-// Pages served `no-store` by renderlint's own static server, or blocked only by the harness/headless,
-// are not reported.
+// The bfcache check: navigate away and back, and read why Chrome couldn't restore the page from the
+// back/forward cache (CDP Page.backForwardCacheNotUsed, Chrome's own list). Away goes to a data: page,
+// not the app's own "/": a real page of the app could throw dialogs or start requests that renderlint
+// would count against the page under test, and when the page IS "/" it wouldn't be a navigation at all.
+// Pages blocked only by the harness/headless are not reported, nor are reasons a current full Chrome
+// doesn't act on (see BFCACHE_REPORT).
 async function checkBfcache(page, { url, config, on, origin, log, issues }) {
   if (!on('bfcache')) return;
   const startUrl = page.url();
@@ -71,9 +74,8 @@ async function checkBfcache(page, { url, config, on, origin, log, issues }) {
     return;
   }
   try {
-    // away to a cheap same-origin page, then back; the not-used event fires for the page we left.
-    await page.goto(origin + '/', { waitUntil: 'commit', timeout: 3000 }).catch(() => {});
-    if (page.url() === startUrl) await page.goto('data:text/html,<title>away</title>', { waitUntil: 'commit', timeout: 3000 }).catch(() => {});
+    // away to an inert page, then back; the not-used event fires for the page we left
+    await page.goto('data:text/html,<title>away</title>', { waitUntil: 'commit', timeout: 3000 }).catch(() => {});
     await sleep(300);
     await page.goBack({ waitUntil: 'commit', timeout: 3000 }).catch(() => {});
     await sleep(500);
@@ -83,13 +85,13 @@ async function checkBfcache(page, { url, config, on, origin, log, issues }) {
   const last = explanations[explanations.length - 1];
   if (!last) return; // the page restored fine, or nothing was reported
   const list = (last.notRestoredExplanations || []).map((x) => ({ type: x.type, reason: x.reason }));
-  const actionable = list.filter((x) => !BFCACHE_SKIP.test(x.reason) && !BFCACHE_SKIP.test(x.type));
+  const actionable = list.filter((x) => BFCACHE_REPORT.test(x.reason) && !BFCACHE_SKIP.test(x.reason) && !BFCACHE_SKIP.test(x.type));
   if (!actionable.length) return;
-  const advice = (r) => (BFCACHE_ADVICE.find(([re]) => re.test(r)) || [null, 'see the reason id for what keeps the page out of the cache'])[1];
+  const advice = (r) => (BFCACHE_ADVICE.find(([re]) => re.test(r)) || [null, `Chrome reports "${r}"`] )[1];
   const parts = actionable.map((x) => advice(x.reason));
   const uniq = [...new Set(parts)];
   issues.push({ rule: 'bfcache', severity: 'warn', selector: 'body',
-    message: `The page can't be restored from the back/forward cache, so Back reloads it completely: the user waits and loses their scroll position, filters and form state. ${uniq.map((a, i) => (uniq.length > 1 ? `${i + 1}) ` : '') + a[0].toUpperCase() + a.slice(1)).join('. ')}. Chrome DevTools → Application → Back/forward cache runs the same test on your page.`,
+    message: `Back reloads the page instead of restoring it from the back/forward cache, so the user waits and loses their scroll position, filters and form state. ${uniq.map((a, i) => (uniq.length > 1 ? `${i + 1}) ` : '') + a[0].toUpperCase() + a.slice(1)).join('. ')}. Chrome DevTools → Application → Back/forward cache runs the same test on your page.`,
     details: { reasons: actionable.map((x) => x.reason), allReasons: list.map((x) => x.reason), from: startUrl.replace(origin, '') || '/' } });
 }
 
