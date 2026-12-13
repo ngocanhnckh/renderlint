@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content=""><meta name="expect-warn" content="browser-issue"><title>Sign up</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff}label{display:block;margin-top:12px}input{font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}</style></head><body>
+<h1>Create your account</h1>
+<!-- Defects Chrome itself reports in DevTools > Issues (CDP Audits domain), which Lighthouse surfaces as `inspector-issues`.
+     None of them shows on screen, and renderlint's rules don't see them today:
+     - two inputs share id="email" (FormDuplicateIdForInputError)
+     - <label for="pwd"> points at no element; the password input has id="password" (FormLabelForMatchesNonExistingIdError)
+     - autocomplete="" is empty (FormAutocompleteAttributeEmptyError)
+     - an input with neither id nor name, so autofill can't work (FormEmptyIdAndNameAttributesForInputError) -->
+<form onsubmit="return false">
+  <label for="email">Work email</label><input id="email" name="email" type="email" autocomplete="email">
+  <label for="email2">Confirm email</label><input id="email" name="email2" type="email" aria-label="Confirm email">
+  <label for="pwd">Password</label><input id="password" name="password" type="password" aria-label="Password">
+  <label for="company">Company</label><input id="company" name="company" autocomplete="">
+  <input type="text" placeholder="Referral code" aria-label="Referral code">
+  <button>Sign up</button>
+</form>
+</body></html>
