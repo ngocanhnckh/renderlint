@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import https from 'node:https';
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
 
@@ -130,6 +130,7 @@ test('a subresource blocked as mixed content is one broken-resource finding, not
   // remain. example.invalid is used because loopback is a trustworthy origin and its
   // mixed content is not blocked.
   const tmp = join(here, '.tmp');
+  mkdirSync(tmp, { recursive: true }); // a fresh clone has no .tmp yet
   execSync(`openssl req -x509 -newkey rsa:2048 -keyout "${join(tmp, 'test-k.pem')}" -out "${join(tmp, 'test-c.pem')}" -days 2 -nodes -subj "/CN=localhost"`, { stdio: 'pipe' });
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>M</title><script src="http://example.invalid/a.js"></scr` + `ipt></head><body><main><h1>M</h1></main></body></html>`;
   const srv = https.createServer({ key: readFileSync(join(tmp, 'test-k.pem')), cert: readFileSync(join(tmp, 'test-c.pem')) }, (req, res) => { res.setHeader('content-type', 'text/html'); res.end(html); });

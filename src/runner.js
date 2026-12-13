@@ -858,8 +858,9 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     if (/Failed to load resource|favicon|net::ERR_|Download the React DevTools|\[vite\]|\[HMR\]/i.test(text)) return;
     const loc = m.location() && m.location().url;
     if (loc && !loc.startsWith(origin) && !loc.startsWith('webpack') && !/^(?:blob|data):/.test(loc)) return;
-    const msg = text.split('\n')[0].slice(0, 300);
-    if (/^Mixed Content:/i.test(msg)) { mixedConsole.push(msg); return; } // deferred: see flushMixedConsole
+    const firstLine = text.split('\n')[0];
+    if (/^Mixed Content:/i.test(firstLine)) { mixedConsole.push(firstLine.slice(0, 300)); return; } // deferred: see flushMixedConsole
+    const msg = firstLine.slice(0, 300);
     if (consoleSeen.has(msg)) return;
     consoleSeen.add(msg);
     const coldChunk = coldChunkError(msg, origin, config);

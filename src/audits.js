@@ -38,7 +38,15 @@ const MESSAGES = {
     : 'The page renders in quirks mode: it has no valid <!doctype html>, so browsers use a 1990s layout (box model, table sizing, percentages).') +
     ' Start the page (or the layout that renders it) with <!doctype html>.',
   HeavyAd: () => 'Chrome flagged an ad on this page as a "heavy ad" (too much CPU or network) and unloaded it. Reduce the ad\'s CPU and network use (compress creatives, stop polling/animation), or Chrome will keep unloading it.',
-  MixedContent: (n) => `An HTTPS page loads ${n.resourceType || 'a resource'} over insecure HTTP (${n.url}). Load it over HTTPS, or from the same origin.`,
+  MixedContent: (n) => {
+    if (n.resourceType === 'form') {
+      return `A form on this HTTPS page submits to insecure HTTP (${n.url}). Give the form an HTTPS action.`;
+    }
+    // Blocked subresources never get here (the runner's broken-resource finding stands for
+    // them); what remains is media Chrome let through by upgrading it.
+    const upgraded = n.resolution === 'MixedContentAutomaticallyUpgraded';
+    return `An HTTPS page loads ${n.resourceType || 'a resource'} over HTTP${upgraded ? ' (Chrome upgraded it to HTTPS)' : ''}: ${n.url}. Serve it over HTTPS, or from the same origin.`;
+  },
   BounceTracking: () => 'Chrome detected bounce tracking on this page (a redirect that records state to track users across sites) and will delete its storage. Remove redirect-based tracking from the navigation flow.',
 };
 
@@ -130,7 +138,7 @@ function parseIssue(issue, origin) {
     const url = (m.insecureURL || m.mainResourceURL || '').slice(0, 200);
     return {
       key: 'm:' + url,
-      node: { url, resourceType: m.resourceType },
+      node: { url, resourceType: m.resourceType, resolution: m.resolutionStatus },
       msg: MESSAGES.MixedContent,
       url, // the runner's broken-resource finding for the same blocked resource wins
       details: { url, ...(m.resolutionStatus ? { resolution: m.resolutionStatus } : {}) },
