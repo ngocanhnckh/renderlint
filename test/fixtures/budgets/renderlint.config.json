@@ -1,0 +1,10 @@
+{
+  "pages": ["/index.html"],
+  "assert": {
+    "preset": "renderlint:recommended",
+    "assertions": {
+      "dead-link": ["error", { "maxCount": 0 }],
+      "*": ["warn", { "maxCount": 1 }]
+    }
+  }
+}
