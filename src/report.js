@@ -1,6 +1,7 @@
 // Merges raw findings and formats them for humans and coding agents.
 import { relative } from 'node:path';
 import { RULES, IGNORE_HELP } from './rules-meta.js';
+import { formatAssertions } from './assertions.js';
 import { effectiveSeverity, groupKey } from './runner.js';
 
 export function mergeIssues(raw, config) {
@@ -66,6 +67,12 @@ const ELEMENTOR_FIX = {
   'icon-misaligned': 'set Vertical Align / Icon Position in the widget, or Align Items: Center on the container.',
 };
 
+// The gate results of the assert block (LHCI-style budgets): one line each.
+export function assertionsSection(result, colors) {
+  if (!result.assertions || !result.assertions.length) return [];
+  return [bold('Assertions') + dim(` (${result.config.assert.preset})`), ...formatAssertions(result.assertions, colors)];
+}
+
 function sourceStr(src) {
   if (!src) return '';
   if (src.elementor) {
@@ -127,6 +134,8 @@ export function formatPretty(result, { maxPerRule = 12, cwd = process.cwd() } = 
   if (!issues.length) {
     lines.push(green(stats.baseline ? '✔ No new UI defects.' : '✔ No UI defects found.'));
     lines.push(...progressLines(stats));
+    const assertions = assertionsSection(result, { red, yellow, green, dim, bold });
+    if (assertions.length) lines.push('', ...assertions);
     return lines.join('\n');
   }
   lines.push('');
@@ -173,6 +182,8 @@ export function formatPretty(result, { maxPerRule = 12, cwd = process.cwd() } = 
   const e = stats.errors, w = stats.warnings;
   lines.push('');
   lines.push(...progressLines(stats));
+  const assertions = assertionsSection(result, { red, yellow, green, dim, bold });
+  if (assertions.length) lines.push(...assertions, '');
   lines.push((e ? red(bold(`✖ ${e} error(s)`)) : green('✔ 0 errors')) + ', ' + (w ? yellow(`${w} warning(s)`) : '0 warnings') +
     (stats.suppressed ? dim(` · ${stats.suppressed} element(s) marked data-renderlint-ignore`) : '') +
     dim(' · screenshots in ' + relative(cwd, config.outputDir) + '/screens'));
@@ -211,13 +222,19 @@ export function formatMarkdown(result) {
     if (i.pages.length) out.push(`  - pages ${i.pages.join(', ')} · viewports ${i.viewports.join(', ')}${i.schemes && i.schemes.length === 1 && i.schemes[0] === 'dark' ? ' · dark mode only' : ''}`);
     if (i.markers.length) out.push(`  - screenshot \`${i.markers[0].screenshot}\` marker #${i.markers[0].n}`);
   }
+  if (result.assertions && result.assertions.length) {
+    out.push('', `## Assertions (${result.config.assert.preset})`, '');
+    for (const a of result.assertions) out.push(`- ${a.passed ? '✅' : a.level === 'error' ? '❌' : '⚠️'} ${a.message}`);
+  }
   return out.join('\n');
 }
 
 export function formatGithub(result) {
-  return result.issues.filter((i) => !i.known).map((i) => {
+  const findings = result.issues.filter((i) => !i.known).map((i) => {
     const level = i.severity === 'error' ? 'error' : 'warning';
     const loc = i.file ? `file=${i.file},line=${i.line},col=${i.column},` : (i.source && i.source.file && !/^https?:/.test(i.source.file) ? `file=${i.source.file.replace(/^\//, '')},line=${i.source.line || 1},` : '');
     return `::${level} ${loc}title=renderlint ${i.rule}::${i.message}${i.selector ? ` (${i.selector}${i.pages.length ? ' on ' + i.pages.join(', ') : ''})` : ''}`;
-  }).join('\n');
+  });
+  const asserts = (result.assertions || []).filter((a) => !a.passed).map((a) => `::${a.level === 'error' ? 'error' : 'warning'} title=renderlint assert ${a.pattern}::${a.message}`);
+  return [...findings, ...asserts].join('\n');
 }

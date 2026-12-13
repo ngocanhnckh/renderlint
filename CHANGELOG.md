@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### LHCI-style assertions
+
+- New `assert` config block: a named preset plus per-rule count budgets, for teams adopting renderlint gradually. `{ "assert": { "preset": "renderlint:recommended", "assertions": { "dead-link": ["error", { "maxCount": 0 }], "*": ["warn", { "maxCount": 3 }] } } }` — no dead links at all, fail (as warnings) past 3 findings of any rule. Assertion keys are rule ids or globs over rule ids (`"text-*"`, `"*"`); values are a level (`off` | `warn` | `error`) or `[level, { "maxCount": n }]`. A bare level re-severs matching findings; `maxCount` fails the run when more matching findings are found, counting them as reported (a finding shown as "×3 similar elements" counts 3), with baselined findings excluded. Precedence: assertions > `rules` > preset. Presets: `renderlint:recommended` (today's severities, unchanged) and `renderlint:strict` (every warning counts as an error, like `failOn: "warn"`). Each violated budget is listed under "Assertions" in the terminal and markdown reports, as a GitHub Actions annotation, and in `report.json` (`assertions: [{ pattern, rule, rules, level, maxCount, count, groups, passed, message }]`); a failed error-level assertion fails the run even when `failOn` alone would pass it. Without `assert`, behaviour is unchanged.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.
