@@ -180,11 +180,14 @@ export function formatPretty(result, { maxPerRule = 12, cwd = process.cwd() } = 
   lines.push('');
   lines.push(dim(IGNORE_HELP));
   const e = stats.errors, w = stats.warnings;
+  // only a failed error-level budget makes the gate fail without errors in the findings themselves
+  // (a failed warn-level budget fails the run under failOn: "warn", where w is then non-zero anyway)
+  const budgetFailed = config.failOn !== 'never' && (result.assertions || []).some((r) => !r.passed && r.level === 'error');
   lines.push('');
   lines.push(...progressLines(stats));
   const assertions = assertionsSection(result, { red, yellow, green, dim, bold });
   if (assertions.length) lines.push(...assertions, '');
-  lines.push((e ? red(bold(`✖ ${e} error(s)`)) : green('✔ 0 errors')) + ', ' + (w ? yellow(`${w} warning(s)`) : '0 warnings') +
+  lines.push((e ? red(bold(`✖ ${e} error(s)`)) : budgetFailed ? red(bold('✖ 0 errors · budget failed')) : green('✔ 0 errors')) + ', ' + (w ? yellow(`${w} warning(s)`) : '0 warnings') +
     (stats.suppressed ? dim(` · ${stats.suppressed} element(s) marked data-renderlint-ignore`) : '') +
     dim(' · screenshots in ' + relative(cwd, config.outputDir) + '/screens'));
   return lines.join('\n');

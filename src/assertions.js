@@ -14,17 +14,16 @@ const LEVEL_RANK = { off: 0, warn: 1, error: 2 };
 
 // A rule an assertion applies to is unambiguous. A glob may overlap other patterns
 // ("text-*" and "*"), so it must match at least two known rule ids.
-function checkPattern(pattern, { double = false } = {}) {
-  const key = `${double ? '1' : '0'}:${pattern}`;
-  if (checkedPatterns.has(key)) return;
-  checkedPatterns.add(key);
+function checkPattern(pattern) {
+  if (checkedPatterns.has(pattern)) return;
+  checkedPatterns.add(pattern);
   if (!pattern.includes('*')) {
     if (!RULES[pattern]) console.warn(`renderlint: unknown rule "${pattern}" in assert.assertions`);
     return;
   }
   const re = globToRe(pattern);
   const hits = Object.keys(RULES).filter((id) => re.test(id));
-  if (hits.length < 2 && (!double || hits.length === 0)) {
+  if (hits.length < 2) {
     console.warn(`renderlint: assertion pattern "${pattern}" matches ${hits.length ? `only "${hits[0]}"` : 'no rule id'} — globs must match at least two (use the rule id itself for one rule)`);
   }
 }
@@ -64,7 +63,6 @@ export function normalizeAssert(assert) {
         opts = entry[1] || {};
       } else if (!Array.isArray(entry) && typeof entry === 'object' && ASSERT_LEVELS.includes(entry.level) && (entry.maxCount === null || entry.maxCount === undefined || Number.isInteger(entry.maxCount)) && Object.keys(entry).every((k) => k === 'level' || k === 'maxCount')) {
         out.assertions[pattern] = { level: entry.level, maxCount: entry.maxCount ?? null }; // already normalized (config is normalized twice)
-        checkPattern(pattern, { double: true });
         continue;
       } else {
         throw new Error(`renderlint: assertion "${pattern}" must be a level ("off" | "warn" | "error") or [level, { "maxCount": n }] (got ${JSON.stringify(entry)})`);
