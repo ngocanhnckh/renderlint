@@ -25,6 +25,9 @@ test('findingKey ignores list positions, generated class names and numbers', () 
   assert.notEqual(findingKey({ rule: 'console-error', message: 'TypeError: a is undefined' }), findingKey({ rule: 'console-error', message: 'Failed to load /api/x' }));
   assert.equal(findingKey({ rule: 'console-error', message: 'HTTP 500 at line 12' }), findingKey({ rule: 'console-error', message: 'HTTP 500 at line 13' }));
   assert.notEqual(findingKey(issue({ schemes: ['dark'] })), findingKey(issue({ schemes: ['light', 'dark'] })));
+  // lighthouse audits on one element stay apart: the audit id (details.group) is part of the key
+  assert.notEqual(findingKey({ rule: 'lighthouse', selector: 'html', details: { group: 'document-title' } }), findingKey({ rule: 'lighthouse', selector: 'html', details: { group: 'landmark-one-main' } }));
+  assert.equal(findingKey({ rule: 'lighthouse', selector: 'html', details: { audit: 'document-title' } }), findingKey({ rule: 'lighthouse', selector: 'html' }));
 });
 
 test('a baseline hides known findings and notices fixed ones', () => {

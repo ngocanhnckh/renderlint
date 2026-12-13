@@ -196,7 +196,9 @@ function cdpSend(wsUrl, method, params, timeout = 5000) {
 // Give the pass's fresh browser profile a role's session (auth / roles): the cookies over CDP, on a page
 // of the default profile, which the page Lighthouse opens shares. localStorage, sessionStorage and IndexedDB
 // don't carry over: a guard reading only those is caught by the redirect check below (the page is skipped,
-// not misreported). null: sign the pass's browser out (clear what an earlier role's page set).
+// not misreported). null: sign the pass's browser out (clear what an earlier role's page set). Resolves to
+// true when the session was applied (or there was nothing to apply), false when it couldn't be — the caller
+// skips this session's pages rather than audit them signed out.
 async function applySession(port, session, log) {
   const cookies = cdpCookies(session && session.storageState && session.storageState.cookies);
   let pageWs;
@@ -206,17 +208,19 @@ async function applySession(port, session, log) {
     pageWs = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
   } catch (e) {
     if (log) log(`  --lighthouse couldn't reach the browser's CDP endpoint to apply the session: ${String(e && e.message || e).split('\n')[0]}`);
-    return;
+    return false;
   }
   if (!pageWs) {
     if (log) log('  --lighthouse could not apply the session cookies (CDP failed); pages behind a sign-in are skipped.');
-    return;
+    return false;
   }
   await cdpSend(pageWs, 'Network.clearBrowserCookies'); // drop the previous page's session before this one
   const ok = !cookies.length || (await cdpSend(pageWs, 'Network.setCookies', { cookies })) !== null;
-  if (!log) return;
-  if (ok) log('  --lighthouse runs with the signed-in session (cookies; localStorage and the like don\'t carry).');
-  else log('  --lighthouse could not apply the session cookies (CDP failed); pages behind a sign-in are skipped.');
+  if (log) {
+    if (ok) log('  --lighthouse runs with the signed-in session (cookies; localStorage and the like don\'t carry).');
+    else log('  --lighthouse could not apply the session cookies (CDP failed); pages behind a sign-in are skipped.');
+  }
+  return ok;
 }
 
 // Runs Lighthouse on `urls` and returns renderlint findings (rule `lighthouse`, one per failing audit,
@@ -254,10 +258,17 @@ export async function lighthousePass({ urls, config, log = () => {}, _import, _b
         continue;
       }
       // The pass's own browser (not --cdp, whose profile already has the session) gets the cookies of the
-      // role this page was checked as; pages of different roles are audited with their own session.
+      // role this page was checked as; pages of different roles are audited with their own session. If the
+      // cookies can't be applied the page is skipped: auditing it signed out would report the sign-in
+      // screen's findings against the real URL.
       if (!remote && (session || applied) && session !== applied) {
-        await applySession(browser.port, session, told ? null : log);
+        const ok = await applySession(browser.port, session, told ? null : log);
         told = true;
+        if (!ok) {
+          applied = undefined; // not known what's in the browser now: try again for the next page
+          log(`  lighthouse pass on ${url}: skipped (the role's session couldn't be applied to the pass's browser)`);
+          continue;
+        }
         applied = session || null;
       }
       const t0 = Date.now();
@@ -322,7 +333,7 @@ function auditFindings(lhr, url) {
     if (COVERED.has(id)) continue;
     if (!a || a.score === null || a.score === undefined || a.score >= 0.9) continue; // passed, notApplicable, manual
     if (a.scoreDisplayMode === 'informative') continue;
-    const message = `${plain(a.title)}. ${plain(a.description)}`.trim();
+    const message = `${plain(a.title).replace(/\.$/, '')}. ${plain(a.description)}`.trim();
     const nodes = [];
     for (const item of (a.details && a.details.items) || []) {
       const node = item && item.node;

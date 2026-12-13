@@ -177,6 +177,38 @@ test('two audits naming the same node stay two findings (grouping keeps them apa
   assert.equal(merged.length, 2, 'both audits survive grouping: ' + merged.map((i) => i.details && i.details.audit).join(', '));
 });
 
+test('a page whose session cannot be applied is skipped, not audited signed out', async () => {
+  const lines = [];
+  let calls = 0;
+  const fakeLh = async () => { calls++; throw new Error('must not be called'); };
+  const r = await lighthousePass({
+    // port 1 is closed: reaching its CDP endpoint to apply the session fails
+    urls: [{ url: 'http://app.test/admin', session: { storageState: { cookies: [{ name: 'sid', value: 'x', url: 'http://app.test' }] } } }],
+    config: { lighthouse: true }, log: (m) => lines.push(m),
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  assert.equal(calls, 0, 'Lighthouse never runs for the page');
+  assert.deepEqual(r.findings, []);
+  assert.ok(lines.some((m) => /skipped \(the role's session couldn't be applied/.test(m)), 'the skip is logged: ' + lines.join('\n'));
+});
+
+test("an audit title's trailing period doesn't double with the sentence join", async () => {
+  const fakeLh = async () => ({
+    lhr: {
+      finalDisplayedUrl: 'http://app.test/',
+      audits: {
+        'landmark-one-main': { score: 0, title: 'Document does not have a main landmark.', description: 'One main landmark.' },
+      },
+    },
+  });
+  const r = await lighthousePass({
+    urls: ['http://app.test/'], config: { lighthouse: true }, log: () => {},
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  assert.equal(r.findings.length, 1);
+  assert.equal(r.findings[0].message, 'Document does not have a main landmark. One main landmark.');
+});
+
 test('samePage: what counts as the page asked for', () => {
   assert.ok(samePage('http://a.test/x/', 'http://a.test/x'), 'trailing slash');
   assert.ok(samePage('http://a.test/x', 'http://www.a.test/x'), 'www');

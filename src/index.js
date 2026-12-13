@@ -231,12 +231,14 @@ export async function check(options = {}) {
     // the pass's redirect check and skipped.
     if (config.lighthouse && config.rules.lighthouse !== 'off') {
       const seen = new Map(); // url → { status, session } of a role the app showed the page to
+      const skipped = new Set(); // pages a run visited but no role was shown (denied, a guard's redirect)
       for (const p of pages) {
         if (p.quick || p.status === undefined) continue; // quick check, or a UI state (its base page is in the list)
         const st = p.status;
-        if (st.error || st.authRequired || st.denied || st.notShown) continue;
+        if (st.error || st.authRequired || st.denied || st.notShown) { if (st.authRequired || st.denied || st.notShown) skipped.add(p.url); continue; }
         if (!seen.has(p.url)) seen.set(p.url, { status: st, session: (roleSessions || {})[p.role || ''] || null });
       }
+      for (const url of skipped) if (!seen.has(url)) log(`  lighthouse pass: skipped ${url} (no role was shown it)`);
       const lhUrls = Array.from(seen, ([url, v]) => ({ url, ...v }));
       const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser }, log });
       const firstVp = config.viewports[0];

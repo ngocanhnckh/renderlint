@@ -23,7 +23,10 @@ export function findingKey(i) {
   }
   if (!where && !text) text = norm(i.message, 80); // console errors and the like: the message is all there is
   const dark = i.schemes && i.schemes.length === 1 && i.schemes[0] === 'dark' ? ' (dark)' : '';
-  return [i.rule + dark, (i.role ? '[' + i.role + '] ' : '') + where, text].join(' | ');
+  // Two lighthouse audits naming the same element (details.group is the audit id) are different findings:
+  // without the group in the key a new document-title could take a baselined landmark-one-main's key.
+  const group = i.details && i.details.group ? ' {' + i.details.group + '}' : '';
+  return [i.rule + dark + group, (i.role ? '[' + i.role + '] ' : '') + where, text].join(' | ');
 }
 
 // Keys for a list of findings: a key seen again (the same emoji twice in one file) gets #2, #3…
