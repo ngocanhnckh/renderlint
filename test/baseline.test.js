@@ -25,6 +25,9 @@ test('findingKey ignores list positions, generated class names and numbers', () 
   assert.notEqual(findingKey({ rule: 'console-error', message: 'TypeError: a is undefined' }), findingKey({ rule: 'console-error', message: 'Failed to load /api/x' }));
   assert.equal(findingKey({ rule: 'console-error', message: 'HTTP 500 at line 12' }), findingKey({ rule: 'console-error', message: 'HTTP 500 at line 13' }));
   assert.notEqual(findingKey(issue({ schemes: ['dark'] })), findingKey(issue({ schemes: ['light', 'dark'] })));
+  // findings about the page as a whole are keyed page-level: the LCP element and its text vary between runs
+  assert.equal(findingKey({ rule: 'slow-render', selector: '#summary', text: 'March report' }), findingKey({ rule: 'slow-render', selector: 'main > p', text: 'April report' }));
+  assert.equal(findingKey({ rule: 'ui-freeze', selector: 'body' }), findingKey({ rule: 'slow-render', selector: 'body' }).replace('slow-render', 'ui-freeze'));
 });
 
 test('a baseline hides known findings and notices fixed ones', () => {

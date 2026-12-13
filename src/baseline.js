@@ -14,9 +14,13 @@ export const BASELINE_FILE = 'renderlint-baseline.json';
 const GENERATED = /\.(?:css|sc|jsx|svelte|astro|emotion|tw)-[\w-]+|(\.[A-Za-z][A-Za-z0-9-]*_[A-Za-z0-9-]+)__[A-Za-z0-9_-]{5,}(?=[.\s>:[#]|$)/g;
 const norm = (t, n) => String(t || '').toLowerCase().replace(/\d+(?:[.,]\d+)*/g, '#').replace(/\s+/g, ' ').trim().slice(0, n);
 const PAGE_LEVEL = /^(?:html|body|:root)$/;
+// Findings about the page as a whole: their element/text is incidental copy (the LCP element's
+// text is whatever the page showed), and it varies between runs, so they're keyed page-level.
+const PAGE_LEVEL_RULE = new Set(['slow-render', 'ui-freeze']);
 export function findingKey(i) {
   let where, text;
   if (i.file) { where = i.file.replace(/\\/g, '/'); text = norm(i.text, 40); }
+  else if (PAGE_LEVEL_RULE.has(i.rule)) { where = 'body'; text = ''; }
   else {
     where = String(i.selector || '').replace(/:nth-(?:of-type|child)\(\d+\)/g, '').replace(GENERATED, '$1').replace(/\s+/g, ' ').trim();
     text = PAGE_LEVEL.test(where) ? '' : norm(i.text, 40); // a page-level finding's "text" is the page's copy

@@ -23,24 +23,36 @@ export const SLOW_LCP_MS = 4000;   // Core Web Vitals: LCP over 4s is "poor"
 export const UX_PERF = () => {
   if (window.__rlUx) return;
   const ux = (window.__rlUx = { longtasks: [], loaf: [], events: [], lcp: 0, errors: [] });
-  // Selector helpers the same shape as the analyzer's, so the LCP element is named like its
-  // findings even before the analyzer runs (the analyzer's own RL.selector isn't here yet).
-  const ID_OK = /^[A-Za-z][\w-]*$/;
-  const CLASS_OK = (c) => c && !/[:[\]/!@()%.#]/.test(c) && c.length < 40 && !/^(css|sc|jsx|svelte|emotion|chakra)-[a-zA-Z0-9]{5,}$|_?[a-z0-9]{6,}/i.test(c);
-  const esc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
+  // The LCP element is named like the analyzer's findings: window.RL.selector when the analyzer is
+  // loaded (at LCP time it usually isn't), else an exact copy of its stepSelector
+  // (src/analyzer/core.js): an id only when it isn't generated and is unique on the page, generated
+  // class names filtered out, other classes kept whatever their length, steps joined with ' > '.
+  const esc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/[^\w-]/g, '\\$&'));
+  const stepSel = (el) => {
+    const tag = el.tagName.toLowerCase();
+    if (el.id && !/^\d|:|[0-9a-f]{6,}|radix|headlessui|react-aria|«|:r/.test(el.id)) {
+      try { if (document.querySelectorAll('#' + esc(el.id)).length === 1) return { sel: '#' + esc(el.id), unique: true }; } catch (e) { /* ignore */ }
+    }
+    let sel = tag;
+    const classes = (typeof el.className === 'string' ? el.className : (el.getAttribute('class') || ''))
+      .split(/\s+/).filter((c) => c && !/[:[\]/!@()%.#]/.test(c) && c.length < 40 && !/^(css|sc|jsx|svelte|emotion|chakra|s|v|astro|_?[a-z0-9]{5,}_)-[a-zA-Z0-9]{5,}$|^[a-z]{1,3}[A-Z0-9][a-zA-Z0-9]{4,}$/i.test(c) && !/^(s-|svelte-)[A-Za-z0-9_-]{6,}$/.test(c));
+    if (classes.length) sel += '.' + classes.slice(0, 2).map(esc).join('.');
+    const p = el.parentElement;
+    if (p) {
+      const same = Array.from(p.children).filter((c) => c.tagName === el.tagName);
+      if (same.length > 1) sel += ':nth-of-type(' + (same.indexOf(el) + 1) + ')';
+    }
+    return { sel, unique: false };
+  };
   const selectorOf = (el) => {
+    if (window.RL && window.RL.selector) return window.RL.selector(el);
+    if (!el || el.nodeType !== 1) return '';
     const parts = [];
-    for (let n = el, depth = 0; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement && depth < 6; n = n.parentElement, depth++) {
-      let sel = n.tagName.toLowerCase();
-      if (n.id && ID_OK.test(n.id)) { parts.unshift(sel + '#' + esc(n.id)); break; }
-      const classes = (typeof n.className === 'string' ? n.className : '').split(/\s+/).filter(CLASS_OK).slice(0, 2);
-      if (classes.length) sel += '.' + classes.map(esc).join('.');
-      const p = n.parentElement;
-      if (p) {
-        const same = Array.from(p.children).filter((c) => c.tagName === n.tagName);
-        if (same.length > 1) sel += ':nth-of-type(' + (same.indexOf(n) + 1) + ')';
-      }
-      parts.unshift(sel);
+    for (let n = el, depth = 0; n && n.nodeType === 1 && depth < 6; n = n.parentElement, depth++) {
+      if (n === document.body || n === document.documentElement) break;
+      const st = stepSel(n);
+      parts.unshift(st.sel);
+      if (st.unique) break;
     }
     return parts.join(' > ') || el.tagName.toLowerCase();
   };
@@ -68,10 +80,14 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 // ---- attribution: who blocked the main thread, from the LoAF script entries and, when a CPU
 // profile was taken (the precise-startup path only), the samples that fell inside the freeze.
-const PROFILER_OWN = /^(\(|$)/; // (program), (garbage collector), (idle)…
-const PROFILER_NOISE = /^(now|random|toString|nextTick|emit|end|write)$/; // runtime calls with no file
+// Each sample is credited to its nearest caller in the page's own code: a leaf sample is usually a
+// builtin doing the real work (JSON.parse, sort, Map.set), and blaming it names the library, not
+// the function that asked for the work. Frames without a URL (builtins, the runtime, injected
+// scripts) and renderlint's own harness (__playwright*) are skipped while climbing.
 function profileTop(profile, monoMs, pageMs, from, to, origin) {
   const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
   const agg = new Map();
   let t = profile.startTime;
   const deltas = profile.timeDeltas || [];
@@ -79,13 +95,17 @@ function profileTop(profile, monoMs, pageMs, from, to, origin) {
     const dt = deltas[i] || 0;
     const startMs = t / 1000 - monoMs + pageMs, endMs = (t + dt) / 1000 - monoMs + pageMs;
     if (endMs >= from && startMs <= to) {
-      const n = nodes.get(id);
-      if (n && n.callFrame && !PROFILER_OWN.test(n.callFrame.functionName || '') && !(PROFILER_NOISE.test(n.callFrame.functionName || '') && !n.callFrame.url)) {
-        const f = n.callFrame;
-        const key = f.functionName + '|' + f.url;
-        const a = agg.get(key) || { fn: f.functionName, url: f.url, ms: 0 };
-        a.ms += dt / 1000;
-        agg.set(key, a);
+      for (let n = id; n; n = parent.get(n)) {
+        const node = nodes.get(n);
+        if (!node || !node.callFrame) continue;
+        const f = node.callFrame;
+        if (f.url && !/__playwright/i.test(f.url)) {
+          const key = f.functionName + '|' + f.url;
+          const a = agg.get(key) || { fn: f.functionName, url: f.url, ms: 0 };
+          a.ms += dt / 1000;
+          agg.set(key, a);
+          break;
+        }
       }
     }
     t += dt;
@@ -94,12 +114,14 @@ function profileTop(profile, monoMs, pageMs, from, to, origin) {
 }
 const relUrl = (u, origin) => { if (!u) return ''; try { const x = new URL(u); return x.origin === origin ? x.pathname : u; } catch (e) { return u; } };
 const relScripts = (scripts, origin) => scripts.map((s) => ({ ...s, url: relUrl(s.url, origin) }));
+// LoAF script entries that overlap the freeze by their own start and end time.
+const scriptIn = (s, from, to) => s.start <= to && s.start + s.d >= from;
 // What to call the freeze in the message: "buildSearchIndex in /freeze-lib.js" from the profile,
-// else the LoAF script's function / file. Null when nothing names a culprit.
+// else the LoAF script's function / file. Null when nothing names a culprit. Scripts without a URL
+// (injected, anonymous) are ignored: they can't point the user anywhere.
 function culpritOf(loafScripts, profScripts) {
-  const prof = (profScripts || []).find((s) => s.url || s.fn);
-  if (prof && prof.url && prof.fn) return { fn: prof.fn, url: prof.url, ms: prof.ms };
-  if (prof && prof.url) return { fn: '', url: prof.url, ms: prof.ms };
+  const prof = (profScripts || []).find((s) => s.url);
+  if (prof) return { fn: prof.fn, url: prof.url, ms: prof.ms };
   const loaf = (loafScripts || []).filter((s) => s.url).sort((a, b) => b.d - a.d)[0];
   if (loaf) return { fn: loaf.fn, url: loaf.url, ms: Math.round(loaf.d) };
   return null;
@@ -175,17 +197,9 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
   const onLoadReq = (r) => { if (/^(fetch|xhr)$/.test(r.resourceType()) && r.method() === 'GET') loadData.push({ method: 'GET', url: r.url() }); };
   page.on('request', onLoadReq);
   let perf = null;
-  // A CPU profile of the load, stopped as soon as the LCP element is seen (a ~2s guard bounds it:
-  // LCP is already past then, or the page is still loading and the profile would grow for minutes).
-  // On the precise-startup path (no request routing yet) V8 can resolve function names, so the
-  // ui-freeze message can name the culprit function, not just its file.
+  // A CPU profile of the load. On the precise-startup path (no request routing yet) V8 can resolve
+  // function names, so the ui-freeze message can name the culprit function, not just its file.
   let cdp = null, cdpOn = false;
-  const lcpSeen = page.evaluate(() => new Promise((res) => {
-    const done = () => res(true);
-    if (window.__rlUx && window.__rlUx.lcp) return done();
-    const t = setInterval(() => { if (window.__rlUx && window.__rlUx.lcp) { clearInterval(t); done(); } }, 100);
-    setTimeout(() => { clearInterval(t); res(false); }, 2000);
-  })).catch(() => false);
   try {
     cdp = await page.context().newCDPSession(page).catch(() => null);
     if (cdp) {
@@ -203,7 +217,6 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       return { lcp: u.lcp || 0, lcpInfo: u.lcpInfo || null, longtasks: u.longtasks || [], loaf: u.loaf || [] };
     }).catch(() => null);
   } finally { page.off('request', onLoadReq); }
-  await lcpSeen;
   const prof = await takeProfile(cdp, cdpOn);
   if (cdp) await cdp.detach().catch(() => {});
   const pageMs = perf ? await page.evaluate(() => performance.now()).catch(() => 0) : 0;
@@ -213,7 +226,15 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       const what = lcpEl
         ? `${lcpEl.text ? `The main content "${lcpEl.text.length > 50 ? lcpEl.text.slice(0, 49) + '…' : lcpEl.text}"` : 'The main content'} in ${lcpEl.selector}${perf.lcpInfo.url ? ` (${relUrl(perf.lcpInfo.url, origin)})` : ''}`
         : "The page's main content";
-      const vrect = lcpEl ? { x: lcpEl.rect.x, y: lcpEl.rect.y - (await page.evaluate(() => scrollY).catch(() => 0)), w: lcpEl.rect.w, h: lcpEl.rect.h } : null;
+      // The rect recorded at LCP time can be stale by the screenshot (~6s later): re-query the
+      // element now. Still connected: box its current place; gone (a skeleton that was replaced,
+      // a SPA re-render): no box.
+      const vrect = lcpEl ? await page.evaluate((s) => {
+        const el = document.querySelector(s);
+        if (!el || !el.isConnected) return null;
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+      }, lcpEl.selector).catch(() => null) : null;
       const shot = shotFile();
       if (shot && vrect) await viewportPng(page).then((img) => writeMarked(shot, img, [vrect])).catch(() => {});
       issues.push({ rule: 'slow-render', severity: 'warn', selector: lcpEl ? lcpEl.selector : 'body', ...(lcpEl ? { text: lcpEl.text, rect: lcpEl.rect } : {}), ...(shot && vrect ? { screenshot: shot, ownShot: true } : {}),
@@ -223,13 +244,15 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
     const long = perf.longtasks.filter((t) => t.d >= FREEZE_MS).sort((a, b) => b.d - a.d)[0];
     if (on('ui-freeze') && long) {
       const loaf = (perf.loaf || []).filter((f) => f.start <= long.start + long.d && f.start + f.d >= long.start);
-      const loafScripts = relScripts(loaf.flatMap((f) => f.scripts || []), origin).sort((a, b) => b.d - a.d);
-      const profScripts = prof ? profileTop(prof.profile, prof.monoMs, pageMs, long.start, long.start + long.d, origin) : [];
+      const from = long.start, to = long.start + long.d;
+      const loafScripts = relScripts(loaf.flatMap((f) => f.scripts || []).filter((s) => scriptIn(s, from, to)), origin).sort((a, b) => b.d - a.d);
+      const profScripts = prof ? profileTop(prof.profile, prof.monoMs, pageMs, from, to, origin) : [];
       const culprit = culpritOf(loafScripts, profScripts);
-      const who = culprit ? ` ${culprit.fn ? `${culprit.fn} in ` : ''}${culprit.url || 'inline script'} ran ${secs(culprit.ms)} of it${/onload/i.test(loafScripts[0] && loafScripts[0].invoker || '') ? ' on the load event' : ''}.` : '';
+      const onLoad = loafScripts.some((s) => s.url === culprit?.url && /onload/i.test(s.invoker || ''));
+      const who = culprit ? ` ${culprit.fn ? `${culprit.fn} in ` : ''}${culprit.url} ran ${secs(culprit.ms)} of it${onLoad ? ' on the load event' : ''}.` : '';
       issues.push({ rule: 'ui-freeze', severity: 'warn', selector: 'body',
         message: `While loading, the page froze for ${secs(long.d)} (one task blocked the main thread from ${secs(long.start)}): no click, scroll or typing gets a response meanwhile.${who} Find the work in the Performance panel and split it up: render long lists virtualized or in pages, move heavy computation to a Web Worker, or yield between chunks (await scheduler.yield() / setTimeout).`,
-        details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start), ...(loafScripts.length || profScripts.length ? { scripts: (profScripts.length ? profScripts : loafScripts).slice(0, 3) } : {}) } });
+        details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start), scripts: (profScripts.length ? profScripts : loafScripts).filter((s) => s.url).slice(0, 3) } });
     }
   }
 
@@ -429,12 +452,13 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       if (on('ui-freeze') && worst >= FREEZE_MS) {
         const wEntry = [...perf.events, ...perf.longtasks].find((e) => e.d === worst) || { start: 0 };
         const loaf = perf.loaf.filter((f) => f.start <= wEntry.start + worst && f.start + f.d >= wEntry.start);
-        const loafScripts = relScripts(loaf.flatMap((f) => f.scripts || []), origin).sort((a, b) => b.d - a.d);
+        const from = wEntry.start, to = wEntry.start + worst;
+        const loafScripts = relScripts(loaf.flatMap((f) => f.scripts || []).filter((s) => scriptIn(s, from, to)), origin).sort((a, b) => b.d - a.d);
         const culprit = culpritOf(loafScripts, []);
-        const who = culprit ? ` ${culprit.fn ? `${culprit.fn} in ` : ''}${culprit.url || 'inline script'} ran ${secs(culprit.ms)} of it.` : '';
+        const who = culprit ? ` ${culprit.fn ? `${culprit.fn} in ` : ''}${culprit.url} ran ${secs(culprit.ms)} of it.` : '';
         issues.push({ rule: 'ui-freeze', severity: 'warn', ...base,
           message: `${verb} ${what} froze the page for ${secs(worst)}: the main thread was busy, so nothing could respond or repaint (over 500ms reads as a hang; Interaction to Next Paint over 500ms is rated poor).${who} Find the work in the Performance panel and move it off the click: a Web Worker for heavy computation, chunks that yield (await scheduler.yield() / setTimeout), a virtualized list instead of rendering thousands of rows, or startTransition so React can paint feedback first.`,
-          details: { blockedMs: Math.round(worst), action: act.label, ...(loafScripts.length ? { scripts: loafScripts.slice(0, 3) } : {}) } });
+          details: { blockedMs: Math.round(worst), action: act.label, scripts: loafScripts.filter((s) => s.url).slice(0, 3) } });
       }
       if (doubled) {
         issues.push({ rule: 'double-submit', severity: 'warn', ...base,
