@@ -805,16 +805,17 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
   if (session && session.initScript) await context.addInitScript(session.initScript);
   const page = await context.newPage();
   const net = trackNetwork(page);
+  const issues = [];
+  const origin = new URL(url).origin;
   // browser-issue: Chrome's own findings (DevTools > Issues, CDP Audits), collected during the load.
-  const audits = config.rules['browser-issue'] !== 'off' && !state ? await collectAudits(page) : null;
+  // (file:// has no origin: pass null, the own-origin filter inside is skipped for it.)
+  const audits = config.rules['browser-issue'] !== 'off' && !state ? await collectAudits(page, { origin: /^https?:$/.test(new URL(url).protocol) ? origin : null }) : null;
   let sawData = false; // the page fetched data in the browser (fetch / XHR): the loading pass has something to look at
   page.on('request', (r) => { if (phase === 'main' && /^(fetch|xhr)$/.test(r.resourceType())) sawData = true; });
   if (ux) await context.addInitScript(UX_PERF);
   const bpSweep = sweep.length && config.sweepBreakpoints;
   if (bpSweep) await page.addInitScript(MQ_RECORDER);
   if (reps) await page.addInitScript(() => { try { performance.setResourceTimingBufferSize(5000); } catch { /* old browser */ } });
-  const issues = [];
-  const origin = new URL(url).origin;
   // Console errors and failed requests count only in the main pass, not while data is stressed.
   let phase = 'main', sawJson = false;
   const routes = { mock: mergeMocks(config.mock, state && state.mock), sources, stressData: false, stressDataExclude: config.stressDataExclude, answered: new WeakSet() };
@@ -886,6 +887,16 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     if (failed.has(u)) return;
     failed.add(u);
     issues.push({ rule: 'broken-resource', severity: 'error', message: `${type} failed to load (${r.status()}): ${u.replace(origin, '')}`, details: { url: u, status: r.status(), type } });
+  });
+  // Mixed content: an HTTPS page's insecure subresource is blocked before any response, so
+  // it never reaches the response handler above. Report it as a broken resource; the Audits
+  // MixedContentIssue for the same URL is then skipped (browser-issue stays silent on it).
+  page.on('requestfailed', (r) => {
+    if (phase !== 'main') return;
+    const u = r.url();
+    if (failed.has(u) || !/mixed-content/i.test((r.failure() || {}).errorText || '')) return;
+    failed.add(u);
+    issues.push({ rule: 'broken-resource', severity: 'error', message: `${r.resourceType()} was blocked as mixed content (an HTTPS page can't load ${u.replace(/^https?:\/\//, '').slice(0, 120)} over insecure HTTP). Load it over HTTPS.`, details: { url: u, type: r.resourceType(), mixedContent: true } });
   });
 
   let meta, screenshot, error, sig, stressReused = false, httpStatus = null, finalUrl = null, denied = null, resources = null, features = null;
@@ -964,11 +975,13 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     lap('analyze');
     issues.push(...res.issues);
     // Chrome's own findings from the load. The analyzer is evaluated already, so a violating
-    // node resolves to the analyzer's selector; an overlap an in-page rule reported (aria-reference)
-    // is not reported twice.
+    // node resolves to the analyzer's selector. A finding is dropped when the same element or
+    // resource already has a finding (per element, not per rule: two defects on one element
+    // are two findings).
     if (audits) {
-      const seen = new Set(issues.map((i) => i.rule));
-      issues.push(...await audits.findings({ skip: (r) => seen.has(r) }));
+      const reported = new Set(issues.map((i) => (i.rule && i.selector ? i.rule + '@' + i.selector : null)).filter(Boolean));
+      const urls = new Set(issues.map((i) => i.details && i.details.url).filter(Boolean));
+      issues.push(...await audits.findings({ skip: (f) => (f.selector && reported.has(f.rule + '@' + f.selector)) || (f.url && urls.has(f.url)) }));
       lap('audits');
     }
 

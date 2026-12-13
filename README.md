@@ -152,7 +152,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 | Pinch-zoom turned off, form fields iPhones zoom into (text under 16px), a header under the iPhone notch or a tab bar under the home indicator | `zoom-disabled`, `input-zoom`, `safe-area` (renderlint emulates an iPhone's notch and home indicator) |
 | No viewport meta, a pointless 3px scrollbar, `href="#"` links | `missing-viewport-meta`, `accidental-scrollbar`, `dead-link` |
 | Hydration errors, crashes, 404s, pages that only showed the login form or "Access denied" | `page-error`, `console-error`, `broken-resource`, `auth-required`, `page-not-shown` |
-| What Chrome itself reports in DevTools > Issues: duplicate input ids, a label or `aria-labelledby` pointing nowhere, an empty autocomplete, quirks mode, a deprecated API | `browser-issue` (CDP Audits domain) |
+| What Chrome itself reports in DevTools > Issues (quirks mode, a deprecated API the page's own scripts use, mixed content), and the form markup its autofill agent rejects (duplicate input ids, an empty autocomplete) | `browser-issue` (CDP Audits domain), `form-markup` |
 
 All rules, their defaults and fix guidance: [docs/rules.md](docs/rules.md) or the [rules page](https://renderlint.yitec.net/rules/). `npx renderlint explain <rule>` prints the same in the terminal.
 

@@ -1,13 +1,14 @@
-// browser-issue: findings from Chrome's own Issues (CDP Audits domain).
-// The bundled headless shell emits quirks-mode and deprecation issues; the form issues
-// (duplicate input ids, a <label for> pointing nowhere, an empty autocomplete attribute, an
-// input without id or name) fire only in a full Chrome, which is exercised when one is
-// installed (channel "chromium").
+// browser-issue: findings from Chrome's own Issues (CDP Audits domain), and form-markup:
+// the deterministic form checks run in-page so every browser agrees.
+// Verified empirically (Chromium 1255, see the probe in this file's history): QuirksMode,
+// Deprecation and MixedContent issues fire in the bundled headless shell AND in a full
+// Chrome; the form GenericIssues fire only in a full Chrome, which is why they are in-page
+// (src/analyzer/rules/form-markup.js) instead of CDP-collected.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import http from 'node:http';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
 
@@ -19,15 +20,16 @@ let browser;
 before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
-const opts = (file, b = browser, extra = {}) => ({
-  targets: [file], browser: b, scan: false, configFile: false, cwd: join(here, '.tmp'),
+const opts = (target, extra = {}) => ({
+  targets: [target], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
   config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), sweep: false, stress: false, colorSchemes: ['light'], viewports: [1280], ...extra },
 });
 const byCode = (res, code) => res.issues.filter((i) => i.rule === 'browser-issue' && i.details && i.details.code === code);
+const byRule = (res, rule) => res.issues.filter((i) => i.rule === rule);
 
 test('headless shell: quirks mode and deprecated APIs become browser-issue findings', async () => {
   const res = await check(opts(FIXTURE));
-  const all = res.issues.filter((i) => i.rule === 'browser-issue');
+  const all = byRule(res, 'browser-issue');
   const dump = all.map((i) => `${i.details.code}: ${i.message} @ ${i.selector}`).join('\n');
 
   const quirks = byCode(res, 'QuirksModeIssue');
@@ -45,55 +47,69 @@ test('headless shell: quirks mode and deprecated APIs become browser-issue findi
   assert.match(xhr.message, /fetch/);
   assert.match(xhr.details.at, /browser-issues\.html:\d+$/, 'points at the calling line');
 
-  // form issues fire only in a full Chrome; the headless shell must not invent them
+  // the form checks are in-page now: no CDP GenericIssue findings anywhere
   assert.equal(byCode(res, 'GenericIssue').length, 0, dump);
 });
 
-test('clean/forms.html produces no browser-issue', async () => {
-  const res = await check(opts(CLEAN));
-  assert.equal(res.issues.filter((i) => i.rule === 'browser-issue').length, 0,
-    res.issues.filter((i) => i.rule === 'browser-issue').map((i) => i.message).join('\n'));
+test('form-markup: duplicate ids and empty autocomplete fire in-page, in every browser', async () => {
+  const res = await check(opts(FIXTURE));
+  const form = byRule(res, 'form-markup');
+  const dump = res.issues.map((i) => `${i.rule}: ${i.message} @ ${i.selector}`).join('\n');
+
+  const dup = form.filter((i) => i.details.id === 'email');
+  assert.equal(dup.length, 1, 'one finding per shared id\n' + dump);
+  assert.match(dup[0].message, /id="email"/);
+  assert.match(dup[0].message, /unique id/);
+  assert.match(dup[0].selector || '', /^form > input/, dump); // #email matches two fields, so the selector is positional
+
+  const ac = form.filter((i) => /empty autocomplete/.test(i.message));
+  assert.equal(ac.length, 1, dump);
+  assert.match(ac[0].message, /id="company"/);
+  assert.equal(ac[0].selector, '#company', dump);
+
+  // <label for="pwd"> / <label for="email2"> point at nothing: aria-reference's, not form-markup's
+  // (Chrome splits them into FormLabelForNameError / FormLabelForMatchesNonExistingIdError,
+  // but aria-reference already reports every dangling label, so form-markup stays silent).
+  // The two labels merge into one aria-reference finding with a count (report.js groups
+  // list-like repeats of the same defect).
+  assert.equal(form.filter((i) => i.details.for).length, 0, dump);
+  const aria = byRule(res, 'aria-reference');
+  assert.equal(aria.length, 1, dump);
+  assert.equal(aria[0].count, 2, 'both dangling labels, merged\n' + dump);
+  assert.match(aria[0].message + (aria[0].similar || []).join(' '), /email2/, dump);
+
+  // the input with neither id nor name is not reported (Chrome's check floods ordinary forms)
+  assert.ok(!form.some((i) => /neither an id nor a name/.test(i.message)), dump);
 });
 
-test('full Chrome: the form issues fire, with the violating node as selector', async (t) => {
-  let full;
-  try { full = await chromium.launch({ channel: 'chromium', headless: true }); } catch (e) {
-    t.skip('no full Chrome installed (playwright channel "chromium" unavailable)');
-    return;
-  }
+test('over HTTP: the deprecation location keeps the path, drops the origin and port', async () => {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><script>
+try { const x = new XMLHttpRequest(); x.open('GET', 'data:text/plain,hi', false); x.send(); } catch (e) {}
+</script></head><body><p>x</p></body></html>`;
+  const srv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(html); });
+  await new Promise((r) => srv.listen(0, r));
   try {
-    const res = await check(opts(FIXTURE, full));
-    const form = byCode(res, 'GenericIssue');
-    const dump = res.issues.filter((i) => i.rule === 'browser-issue').map((i) => `${i.details.errorType}: ${i.message} @ ${i.selector}`).join('\n');
-    const byType = (t) => form.filter((i) => i.details.errorType === t);
-
-    const dup = byType('FormDuplicateIdForInputError');
-    assert.equal(dup.length, 1, 'one finding per shared id\n' + dump);
-    assert.match(dup[0].message, /id="email"/);
-    assert.match(dup[0].message, /unique id/);
-    assert.match(dup[0].selector || '', /^form > input/, dump); // #email matches two fields (the defect), so the selector is positional
-
-    const ac = byType('FormAutocompleteAttributeEmptyError');
-    assert.equal(ac.length, 1, dump);
-    assert.match(ac[0].message, /empty autocomplete/);
-    assert.match(ac[0].message, /id="company"/);
-    assert.equal(ac[0].selector, '#company', dump);
-
-    const noName = byType('FormEmptyIdAndNameAttributesForInputError');
-    assert.equal(noName.length, 1, dump);
-    assert.match(noName[0].message, /neither an id nor a name/);
-    assert.match(noName[0].message, /Referral code/, 'named by its aria-label');
-    assert.match(noName[0].selector || '', /^form > input/, dump);
-
-    // aria-reference already reports the bad labels (<label for="pwd">, <label for="email2">): not duplicated
-    assert.equal(byType('FormLabelForMatchesNonExistingIdError').length, 0, dump);
-    assert.equal(byType('FormLabelForNameError').length, 0, dump);
-    assert.ok(res.issues.some((i) => i.rule === 'aria-reference'), dump);
-
-    // issues fired more than once by Chrome are reported once each
-    const keys = form.map((i) => i.details.errorType + '|' + i.selector);
-    assert.deepEqual(keys.sort(), Array.from(new Set(keys)).sort(), 'no duplicates\n' + dump);
+    const port = srv.address().port;
+    const res = await check(opts(`http://127.0.0.1:${port}/`));
+    const deps = byCode(res, 'DeprecationIssue');
+    assert.equal(deps.length, 1, res.issues.map((i) => `${i.rule}: ${i.message}`).join('\n'));
+    assert.equal(deps[0].details.at, '/:2', 'path:line, no origin or port');
+    assert.ok(!String(deps[0].details.at).includes(String(port)), 'no random port in the finding');
+    assert.match(deps[0].message, /At \/:2\.$/);
   } finally {
-    await full.close();
+    srv.close();
   }
+});
+
+test('clean/forms.html produces no browser-issue and no form-markup', async () => {
+  const res = await check(opts(CLEAN));
+  const bad = res.issues.filter((i) => i.rule === 'browser-issue' || i.rule === 'form-markup');
+  assert.equal(bad.length, 0, bad.map((i) => i.message).join('\n'));
+});
+
+test('wrapped labels, aria-labeled, hidden and honeypot fields stay silent', async () => {
+  // the patterns Chrome's FormEmptyIdAndNameAttributesForInputError flagged (see review probe react.html)
+  const res = await check(opts(join(here, 'fixtures/clean/form-markup-spa.html')));
+  const bad = res.issues.filter((i) => i.rule === 'browser-issue' || i.rule === 'form-markup');
+  assert.equal(bad.length, 0, bad.map((i) => i.message).join('\n'));
 });

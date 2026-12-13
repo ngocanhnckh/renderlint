@@ -1,15 +1,18 @@
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content=""><meta name="expect-warn" content="browser-issue"><title>Sign up</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content=""><meta name="expect-warn" content="browser-issue,form-markup"><title>Sign up</title>
 <style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff}label{display:block;margin-top:12px}input{font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}</style>
 <!-- Defects Chrome itself reports in DevTools > Issues (CDP Audits domain), which Lighthouse surfaces as `inspector-issues`.
-     None of them shows on screen, and renderlint's rules don't see them today:
-     - no <!doctype html>: the page renders in quirks mode (QuirksModeIssue) — fires in the bundled headless Chromium
-     - a synchronous XHR and webkitRequestAnimationFrame below (DeprecationIssue) — also fires in the headless shell
-     - two inputs share id="email" (FormDuplicateIdForInputError)
-     - <label for="pwd"> points at no element; the password input has id="password" (FormLabelForMatchesNonExistingIdError;
-       renderlint's aria-reference reports the same label, so browser-issue stays silent on it)
-     - autocomplete="" is empty (FormAutocompleteAttributeEmptyError)
-     - an input with neither id nor name, so autofill can't work (FormEmptyIdAndNameAttributesForInputError)
-     The form issues fire only in a full Chrome (DevTools open / CDP Audits enabled), not in the headless shell. -->
+     None of them shows on screen:
+     - no <!doctype html>: the page renders in quirks mode (QuirksModeIssue) — CDP Audits, fires in every Chromium
+     - a synchronous XHR and webkitRequestAnimationFrame below (DeprecationIssue) — CDP Audits, also fires everywhere
+     The form-markup rule checks on the DOM what DevTools reports only in a full Chrome:
+     - two inputs share id="email" (Chrome: FormDuplicateIdForInputError)
+     - <label for="pwd"> points at no element; the password input has id="password"
+       (aria-reference already reports this label, so form-markup stays silent on it)
+     - <label for="email2"> points at no element and no name (same: aria-reference's)
+     - autocomplete="" is empty (Chrome: FormAutocompleteAttributeEmptyError)
+     - an input with neither id nor name: NOT reported — Chrome's FormEmptyIdAndNameAttributesForInputError
+       fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields, and
+       unlabeled-control covers the visible case that matters -->
 <script>
 try { const x = new XMLHttpRequest(); x.open('GET', 'data:text/plain,hi', false); x.send(); } catch (e) { /* ignored */ }
 try { webkitRequestAnimationFrame(function () {}); } catch (e) { /* ignored */ }
@@ -18,7 +21,7 @@ try { webkitRequestAnimationFrame(function () {}); } catch (e) { /* ignored */ }
 <h1>Create your account</h1>
 <form onsubmit="return false">
   <label for="email">Work email</label><input id="email" name="email" type="email" autocomplete="email">
-  <label for="email2">Confirm email</label><input id="email" name="email2" type="email" aria-label="Confirm email">
+  <label for="email2">Confirm email</label><input id="email" name="email_confirm" type="email" aria-label="Confirm email">
   <label for="pwd">Password</label><input id="password" name="password" type="password" aria-label="Password">
   <label for="company">Company</label><input id="company" name="company" autocomplete="">
   <input type="text" placeholder="Referral code" aria-label="Referral code">

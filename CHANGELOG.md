@@ -4,7 +4,8 @@
 
 ### What Chrome itself sees
 
-- New rule `browser-issue` (warn): the problems Chrome reports in DevTools > Issues (the CDP Audits domain; Lighthouse's `inspector-issues`), collected during the load: form markup the autofill agent rejects (duplicate input ids, a `<label for>` or `aria-labelledby` pointing nowhere, an empty `autocomplete` attribute, an input with no id and no name), a page in quirks mode, a deprecated API, a heavy ad, mixed content. One finding per issue with the violating element's selector; what renderlint's own rules already report (aria-reference for a label pointing nowhere) is not duplicated. The form issues fire only in a full Chrome, not in the headless shell renderlint launches; cookie/CORS/CSP issues (the server's or a third party's to fix) are not reported.
+- New rule `browser-issue` (warn): the problems Chrome reports in DevTools > Issues (the CDP Audits domain; Lighthouse's `inspector-issues`), collected during the load: a page in quirks mode, a deprecated API the page's own scripts use (own-origin only, pointed at the line), a heavy ad, mixed content, bounce tracking. These issue kinds fire in every Chromium, verified empirically in the bundled headless shell and a full Chrome; cookie/CORS/CSP issues (the server's or a third party's to fix) are not reported, and a resource already reported as `broken-resource` (e.g. blocked mixed content) is not duplicated.
+- New rule `form-markup` (warn): the deterministic form checks Chrome's autofill agent rejects — two form fields sharing an id, an empty `autocomplete` attribute — checked on the DOM itself, so every browser agrees (the equivalent DevTools Issues fire only in a full Chrome). A `<label for>` or `aria-labelledby` pointing at no element stays with aria-reference; inputs with neither id nor name are not reported (Chrome's check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields).
 
 ### Adopting it on an existing app
 

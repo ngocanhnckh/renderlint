@@ -354,8 +354,14 @@ export const RULES = {
   'browser-issue': {
     severity: 'warn',
     category: 'runtime',
-    summary: 'A problem Chrome itself reports in DevTools > Issues (Lighthouse\'s `inspector-issues`): form markup the autofill agent rejects (duplicate input ids, a `<label for>` or `aria-labelledby` pointing nowhere, an empty autocomplete attribute, an input with no id and no name), a page in quirks mode, a deprecated API, a heavy ad, mixed content. Collected from the CDP Audits domain during the load; the form issues fire only in a full Chrome, not the headless shell renderlint launches. Findings renderlint\'s own rules already report (aria-reference, unlabeled-control, console-error, broken-resource) are not duplicated.',
-    fix: 'Fix the markup the finding names: unique ids and a <label for> per field, a real autocomplete token, a name on every field; start the page with <!doctype html>; replace deprecated APIs.',
+    summary: 'A problem Chrome itself reports in DevTools > Issues (Lighthouse\'s `inspector-issues`): a page in quirks mode, a deprecated API the page\'s own scripts use, a heavy ad, mixed content, bounce tracking. Collected from the CDP Audits domain during the load; these issue kinds fire in every Chromium, including the headless shell renderlint launches (verified empirically). Only findings with an own-origin source location are reported, and findings renderlint\'s own rules already report (a blocked resource) are not duplicated. The deterministic form checks run in-page as `form-markup` instead, so they agree in every browser.',
+    fix: 'Fix what the finding names: start the page with <!doctype html>, replace the deprecated API (fetch for a synchronous XHR, requestAnimationFrame for the webkit-prefixed alias), load resources over HTTPS.',
+  },
+  'form-markup': {
+    severity: 'warn',
+    category: 'runtime',
+    summary: 'Form markup Chrome\'s autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id, an empty autocomplete attribute. A `<label for>` or `aria-labelledby` pointing at no element — whether it matches a field\'s name or nothing — is aria-reference\'s; inputs with neither id nor name are not reported (Chrome\'s check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields).',
+    fix: 'Give each field a unique id and point each <label for> at its own field; give autocomplete a real token ("email", "organization", "given-name"…) or remove the attribute.',
   },
   'page-error': {
     severity: 'error',
