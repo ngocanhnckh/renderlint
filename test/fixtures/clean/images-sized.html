@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="unsized-image,image-resolution"><title>Images done right</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:720px}
+.ratio{width:100%;aspect-ratio:2/1}.box{width:160px;height:120px;position:relative}.box img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pixel{image-rendering:pixelated;width:320px;height:240px}.icon{width:24px;height:24px}</style></head><body>
+<h1>Sized images</h1>
+<img src="../defects/cover.svg" alt="Attributes" width="1200" height="600" style="width:100%;height:auto">
+<img class="ratio" src="../defects/cover.svg" alt="CSS aspect-ratio">
+<img src="../defects/cover.svg" alt="Explicit CSS size" style="width:300px;height:150px">
+<div class="box"><img src="../defects/cover.svg" alt="Fills a sized box"></div>
+<!-- intentionally upscaled pixel art -->
+<img class="pixel" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="Pixel art sprite">
+<!-- small image shown at (or below) its natural size -->
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="Thumbnail" width="40" height="30">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>
+<!-- tracking pixel / hidden images -->
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="" width="1" height="1" style="position:absolute;left:-9999px">
+</body></html>
