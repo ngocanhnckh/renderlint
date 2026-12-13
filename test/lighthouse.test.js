@@ -138,6 +138,43 @@ test('lhr.runtimeError is logged, not reported as 0 findings', async () => {
     _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
   });
   assert.ok(lines.some((m) => /runtime error: CHROME_INTERSTITIAL_ERROR/.test(m)), 'the runtime error is logged: ' + lines.join('\n'));
+  assert.ok(!lines.some((m) => /0 finding\(s\)/.test(m)), 'no "0 finding(s)" line after it: ' + lines.join('\n'));
+});
+
+test('a page the checks saw fail with HTTP >= 400 is skipped without a Lighthouse run', async () => {
+  const lines = [];
+  let calls = 0;
+  const fakeLh = async () => { calls++; throw new Error('must not be called'); };
+  const r = await lighthousePass({
+    urls: [{ url: 'http://app.test/gone', status: { httpStatus: 404 } }], config: { lighthouse: true }, log: (m) => lines.push(m),
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  assert.equal(calls, 0);
+  assert.deepEqual(r.findings, []);
+  assert.ok(lines.some((m) => /skipped \(HTTP 404/.test(m)), 'the skip is logged: ' + lines.join('\n'));
+});
+
+test('two audits naming the same node stay two findings (grouping keeps them apart)', async () => {
+  const fakeLh = async () => ({
+    lhr: {
+      finalDisplayedUrl: 'http://app.test/',
+      audits: {
+        'document-title': { score: 0, title: 'Document does not have a title', description: 'No title tag.' },
+        'landmark-one-main': { score: 0, title: 'Document does not have a main landmark', description: 'One main landmark.', details: { items: [{ node: { selector: 'html', snippet: '<html>' } }] } },
+      },
+    },
+  });
+  const r = await lighthousePass({
+    urls: ['http://app.test/'], config: { lighthouse: true }, log: () => {},
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  assert.equal(r.findings.length, 2);
+  assert.ok(!r.findings.some((i) => /`/.test(i.message)), 'no backticks in messages');
+  assert.ok(!r.findings.some((i) => i.html === '/'), 'a finding without a node carries no invented html');
+  // mergeIssues() must keep both: they share rule + node-less fallback selector
+  const { mergeIssues } = await import('../src/report.js');
+  const merged = mergeIssues(r.findings.map(({ pageUrl, ...i }) => ({ ...i, page: '/', viewport: 375, scheme: 'light' })), { rules: {}, ignore: [] });
+  assert.equal(merged.length, 2, 'both audits survive grouping: ' + merged.map((i) => i.details && i.details.audit).join(', '));
 });
 
 test('samePage: what counts as the page asked for', () => {

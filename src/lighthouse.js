@@ -9,21 +9,23 @@ import { join } from 'node:path';
 
 // Audits renderlint already covers better (from the rendered geometry or pixels), or that misfire on
 // a dev server / a test fixture: reporting them again as `lighthouse` findings would duplicate
-// renderlint's own or add noise.
+// renderlint's own or add noise. `tap-targets`, `viewport` and `font-size` are gone in Lighthouse v12
+// (Lighthouse 13.8 in devDependencies); the renderlint rules that cover them (`tap-target`,
+// missing-viewport-meta / zoom-disabled, font-size-min / input-zoom) are the ones that fire.
 const COVERED = new Set([
   'color-contrast',      // contrast: measured on the real pixels behind each glyph (gradients, images, opacity)
-  'tap-targets',         // tap-target
+  'tap-targets',         // tap-target (Lighthouse ≤ v11 only; renamed target-size in v12)
   'target-size',         // tap-target
   'image-alt',           // missing-alt
   'input-image-alt',     // missing-alt (alt of <input type=image>, read as its accessible name)
   'svg-img-alt',         // missing-alt (role=img without a name, in unlabeled-control)
-  'viewport',            // missing-viewport-meta / zoom-disabled
+  'viewport',            // missing-viewport-meta / zoom-disabled (Lighthouse ≤ v11 only; meta-viewport in v12)
   'meta-viewport',       // zoom-disabled
   'html-has-lang',       // html-lang
   'html-lang-valid',     // html-lang
-  'font-size',           // font-size-min / input-zoom
+  'font-size',           // font-size-min / input-zoom (Lighthouse ≤ v11 only)
   'errors-in-console',   // console-error
-  'http-status-code',    // page-error (renderlint reports the page's HTTP status itself)
+  'http-status-code',    // page-error (renderlint reports the page's HTTP status itself; the pass also skips httpStatus ≥ 400)
   'image-aspect-ratio',  // image-distortion
   'label-content-name-mismatch', // label-in-name
   'button-name',         // unlabeled-control
@@ -99,7 +101,10 @@ function needsNoSandbox() {
 function spawnChromium(exe) {
   const dir = mkdtempSync(join(tmpdir(), 'rl-lighthouse-'));
   const sandbox = needsNoSandbox() ? ['--no-sandbox'] : [];
-  const proc = spawn(exe, [...sandbox, '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--user-data-dir=' + dir, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // detached: the browser gets its own process group, so close() can signal every child of Chromium's
+  // (renderers/GPU keep writing to the profile after the main process dies: rm then leaves a dir that
+  // reappears). kill(-pid) with a signal sends, with no pid it throws — spawn ENOENT hits the 'error' path.
+  const proc = spawn(exe, [...sandbox, '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--user-data-dir=' + dir, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   let settled = false, exited = false, err = '';
   proc.stderr.on('data', (d) => { err += d; });
   const port = new Promise((resolve, reject) => {
@@ -115,11 +120,16 @@ function spawnChromium(exe) {
     });
   });
   const close = async () => {
-    try { if (!exited) proc.kill(); } catch { /* already gone */ }
+    try { proc.stderr.destroy(); } catch { /* gone */ } // drop our end: an undrained stderr pipe (a hung wrapper) would keep this process alive
+    try { if (!exited) process.kill(-proc.pid, 'SIGTERM'); } catch { try { if (!exited) proc.kill(); } catch { /* already gone */ } }
     // Wait for the process to exit before removing the profile: Chromium still writes while it dies
     // (ENOTEMPTY on rmSync otherwise), but never block the run on a hung browser.
     if (!exited) await Promise.race([new Promise((r) => proc.once('exit', r)), new Promise((r) => setTimeout(r, 3000))]);
-    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* leftovers in tmp are harmless */ }
+    // Stragglers (a renderer the main process never reaped) recreate the dir after rmSync: retry once.
+    for (let i = 0; i < 5 && existsSync(dir); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 250));
+      try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* leftovers in tmp are harmless */ }
+    }
   };
   return { port, close };
 }
@@ -183,30 +193,37 @@ function cdpSend(wsUrl, method, params, timeout = 5000) {
   });
 }
 
-// Give the pass's fresh browser profile the session renderlint signed in with (auth / roles):
-// the cookies over CDP, on a page of the default profile, which the page Lighthouse opens shares.
-// localStorage, sessionStorage and IndexedDB don't carry over: a guard reading only those is caught
-// by the redirect check below (the page is skipped, not misreported).
+// Give the pass's fresh browser profile a role's session (auth / roles): the cookies over CDP, on a page
+// of the default profile, which the page Lighthouse opens shares. localStorage, sessionStorage and IndexedDB
+// don't carry over: a guard reading only those is caught by the redirect check below (the page is skipped,
+// not misreported). null: sign the pass's browser out (clear what an earlier role's page set).
 async function applySession(port, session, log) {
-  if (!session) return;
-  const cookies = cdpCookies(session.storageState && session.storageState.cookies);
-  if (!cookies.length) return;
+  const cookies = cdpCookies(session && session.storageState && session.storageState.cookies);
   let pageWs;
   try {
     const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) });
     const targets = await res.json();
     pageWs = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
   } catch (e) {
-    log(`  --lighthouse couldn't reach the browser's CDP endpoint to apply the session: ${String(e && e.message || e).split('\n')[0]}`);
+    if (log) log(`  --lighthouse couldn't reach the browser's CDP endpoint to apply the session: ${String(e && e.message || e).split('\n')[0]}`);
     return;
   }
-  const ok = pageWs && (await cdpSend(pageWs, 'Network.setCookies', { cookies })) !== null;
+  if (!pageWs) {
+    if (log) log('  --lighthouse could not apply the session cookies (CDP failed); pages behind a sign-in are skipped.');
+    return;
+  }
+  await cdpSend(pageWs, 'Network.clearBrowserCookies'); // drop the previous page's session before this one
+  const ok = !cookies.length || (await cdpSend(pageWs, 'Network.setCookies', { cookies })) !== null;
+  if (!log) return;
   if (ok) log('  --lighthouse runs with the signed-in session (cookies; localStorage and the like don\'t carry).');
   else log('  --lighthouse could not apply the session cookies (CDP failed); pages behind a sign-in are skipped.');
 }
 
 // Runs Lighthouse on `urls` and returns renderlint findings (rule `lighthouse`, one per failing audit,
 // or one per node the audit names, capped). Never throws for a single page: a failed page is logged and skipped.
+// `urls` entries are `{ url, status?, session? }`: status is what the checks saw (httpStatus ≥ 400, an auth
+// redirect, an access-denied screen → skipped here too), session the signed-in state of the role that saw it
+// (the cookies are applied to the pass's browser per page, so pages of different roles get different cookies).
 // `_import` / `_browser` are test seams (simulating the lighthouse package, present or not, and the
 // browser resolution).
 export async function lighthousePass({ urls, config, log = () => {}, _import, _browser }) {
@@ -224,14 +241,25 @@ export async function lighthousePass({ urls, config, log = () => {}, _import, _b
     log(`  --lighthouse skipped: ${browser.error}`);
     return { findings: [], failed: true };
   }
-  // The pass's own browser (not --cdp, whose profile already has the session) gets the signed-in session.
-  if (!remote) await applySession(browser.port, config.session, log);
   try {
     const findings = [];
     // Form factor matching renderlint's first viewport: a phone width audits as mobile, anything wider as desktop.
     const firstWidth = (config.viewports && config.viewports[0] && config.viewports[0].width) || 375;
     const lhConfig = firstWidth > 600 ? DESKTOP_CONFIG : undefined;
-    for (const url of urls) {
+    let applied = null, told = false; // the cookies of which session the pass's browser currently has
+    for (const raw of urls) {
+      const { url, status, session } = typeof raw === 'string' ? { url: raw } : raw;
+      if (status && typeof status.httpStatus === 'number' && status.httpStatus >= 400) {
+        log(`  lighthouse pass on ${url}: skipped (HTTP ${status.httpStatus}: the error page's findings wouldn't be this page's)`);
+        continue;
+      }
+      // The pass's own browser (not --cdp, whose profile already has the session) gets the cookies of the
+      // role this page was checked as; pages of different roles are audited with their own session.
+      if (!remote && (session || applied) && session !== applied) {
+        await applySession(browser.port, session, told ? null : log);
+        told = true;
+        applied = session || null;
+      }
       const t0 = Date.now();
       let result;
       try {
@@ -253,11 +281,11 @@ export async function lighthousePass({ urls, config, log = () => {}, _import, _b
       }
       const lhr = result && result.lhr;
       if (!lhr) { log(`  lighthouse pass on ${url}: no report`); continue; }
-      if (lhr.runtimeError) log(`  lighthouse pass on ${url}: Lighthouse reports a runtime error: ${lhr.runtimeError.code || ''} ${lhr.runtimeError.message || ''}`.trim());
       const final = lhr.finalDisplayedUrl || lhr.finalUrl || url;
-      if (!samePage(url, final)) {
-        log(`  lighthouse pass on ${url}: skipped (landed on ${final} instead — usually a sign-in redirect; findings there wouldn't be this page's)`);
-        continue;
+      if (lhr.runtimeError || !samePage(url, final)) {
+        if (lhr.runtimeError) log(`  lighthouse pass on ${url}: Lighthouse reports a runtime error: ${lhr.runtimeError.code || ''} ${lhr.runtimeError.message || ''}`.trim());
+        else log(`  lighthouse pass on ${url}: skipped (landed on ${final} instead — usually a sign-in redirect; findings there wouldn't be this page's)`);
+        continue; // either way the LHR isn't this page's: no "0 finding(s)" line after it
       }
       const n0 = findings.length;
       for (const f of auditFindings(lhr, url)) { f.pageUrl = url; findings.push(f); }
@@ -287,27 +315,28 @@ export function samePage(requested, final) {
 }
 
 // Each failing audit → one finding, or one per node it names (selector from details.items[].node).
+// details.group tells the report's grouping apart per audit: two audits naming the same node must not merge.
 function auditFindings(lhr, url) {
   const out = [];
   for (const [id, a] of Object.entries(lhr.audits || {})) {
     if (COVERED.has(id)) continue;
     if (!a || a.score === null || a.score === undefined || a.score >= 0.9) continue; // passed, notApplicable, manual
     if (a.scoreDisplayMode === 'informative') continue;
-    const message = `${a.title}. ${plain(a.description)}`.trim();
+    const message = `${plain(a.title)}. ${plain(a.description)}`.trim();
     const nodes = [];
     for (const item of (a.details && a.details.items) || []) {
       const node = item && item.node;
       const sel = node && node.selector;
       if (sel && !nodes.some((n) => n.sel === sel)) nodes.push({ sel, snippet: node.snippet });
     }
-    if (!nodes.length) out.push({ rule: 'lighthouse', severity: 'warn', message, html: (lhr.finalDisplayedUrl || url).replace(/^https?:\/\/[^/]+/, '') || url, details: { audit: id, score: a.score } });
-    else for (const { sel, snippet } of nodes.slice(0, MAX_NODE_FINDINGS)) out.push({ rule: 'lighthouse', severity: 'warn', message, selector: sel, ...(snippet ? { html: snippet } : {}), details: { audit: id, score: a.score } });
+    if (!nodes.length) out.push({ rule: 'lighthouse', severity: 'warn', message, details: { audit: id, score: a.score, group: id } });
+    else for (const { sel, snippet } of nodes.slice(0, MAX_NODE_FINDINGS)) out.push({ rule: 'lighthouse', severity: 'warn', message, selector: sel, ...(snippet ? { html: snippet } : {}), details: { audit: id, score: a.score, group: id } });
   }
   return out;
 }
 
 // Markdown → one line: every inline link keeps its URL as "text (url)" (or just "(url)" for
-// "Learn more"), code spans lose the backticks.
+// "Learn more"), code spans lose the backticks. Titles and descriptions both go through it.
 function plain(md) {
   return String(md || '')
     .replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g, (m, text, url) => (/^learn more/i.test(text) ? `(learn more: ${url})` : `${text} (${url})`))

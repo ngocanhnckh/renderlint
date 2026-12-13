@@ -220,16 +220,25 @@ export async function check(options = {}) {
     const abs = (p) => (/^https?:/.test(p) ? p : root + (p.startsWith('/') ? p : '/' + p));
     const runConfig0 = config.roles ? { ...config, roles: Object.fromEntries(Object.entries(config.roles).map(([n, r]) => [n, { ...r, pages: r.pages.map(abs) }])) } : config;
     const runConfig = staticFiles ? { ...runConfig0, staticBuild: true } : runConfig0; // a build renderlint serves itself: not a dev server
-    const { issues: raw, pages, roleCoverage, session } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
+    const { issues: raw, pages, roleCoverage, roleSessions } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
     // The optional Lighthouse pass: SEO / best-practices / accessibility audits on the checked pages,
     // merged into the report as `lighthouse` findings (its own rule, a warning by default).
     // Skipped when the rule is off; the pages checked (entry pages + what the crawl found), minus any
-    // that errored. The signed-in session (cookies) is applied to the pass's own browser profile;
-    // its request mocks are renderlint's (routing) and don't reach it — a page a mock answers
-    // differently there is caught by the redirect check below and skipped.
+    // that errored or that the app didn't show this role (a guard's redirect, an "Access denied" screen).
+    // Each page is audited with the cookies of a role that actually saw it (a viewer's denied page would
+    // otherwise report the denial screen's findings on the real URL). The pass talks to the real server:
+    // renderlint's request mocks don't reach it — a page a mock answers differently there is caught by
+    // the pass's redirect check and skipped.
     if (config.lighthouse && config.rules.lighthouse !== 'off') {
-      const lhUrls = Array.from(new Set(pages.filter((p) => !p.quick && !(p.status && p.status.error)).map((p) => p.url)));
-      const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser, session }, log });
+      const seen = new Map(); // url → { status, session } of a role the app showed the page to
+      for (const p of pages) {
+        if (p.quick || p.status === undefined) continue; // quick check, or a UI state (its base page is in the list)
+        const st = p.status;
+        if (st.error || st.authRequired || st.denied || st.notShown) continue;
+        if (!seen.has(p.url)) seen.set(p.url, { status: st, session: (roleSessions || {})[p.role || ''] || null });
+      }
+      const lhUrls = Array.from(seen, ([url, v]) => ({ url, ...v }));
+      const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser }, log });
       const firstVp = config.viewports[0];
       for (const { pageUrl, ...issue } of findings) raw.push({ ...issue, page: pathLabel(pageUrl), viewport: firstVp.width, scheme: 'light' });
     }

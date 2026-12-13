@@ -271,7 +271,8 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
   // Roles: every page is checked as each role (its own session and mocks), all roles at once. Without "roles", one unnamed role.
   const multi = !!(config.roles && Object.keys(config.roles).length);
   const roles = multi ? Object.entries(config.roles).map(([name, r]) => ({ name, auth: r.auth, mock: r.mock, pages: r.pages || [], deny: r.deny || [] })) : [{ name: null, auth: config.auth, mock: null, pages: [], deny: [] }];
-  let firstSession = null; // the first role's signed-in session, for the Lighthouse pass
+  let firstSession = null; // the first role's signed-in session, for the Playwright integration / the Lighthouse pass
+  const roleSessions = new Map(); // role name ('' for the default role) → its session, for the Lighthouse pass
   // Signed in: tell the pages the app didn't show (a guard's redirect, 401/403, "Access denied") from checked ones.
   const detect = (multi || !!config.auth || !!given) && !replay && config.rules['page-not-shown'] !== 'off';
   // The route table read from the app's router at runtime: when its source named no routes.
@@ -327,6 +328,7 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
       session = await authenticate(browser, urls[0], rconfig, { log: r.name ? (m) => log(`[${r.name}] ${m}`) : log, routePage: Object.keys(mock).length || sources.length ? (p) => p.route('**/*', (rt) => handleRoute(rt, { mock, sources, stressData: false })) : null });
     }
     if (session && !firstSession) firstSession = session;
+    if (session) roleSessions.set(r.name || '', session);
     const roleLabel = r.name ? ` [role: ${r.name}]` : '';
     const own = new Set(r.pages.map((p) => normalizeUrl(new URL(p, urls[0]).href))); // pages this role must be able to see
     const queue = [];
@@ -441,11 +443,14 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
       pageInfo.done = (async () => {
         const results = [];
         for (let si = 0; si < schemes.length; si++) results.push(await Promise.all(runs[si])); // a scheme added meanwhile has started already
-        if (coverage && !state) {
+        // What the checks saw (the first light-mode run of the first viewport): HTTP status, where the page
+        // landed, whether the role was let in. Always recorded (the Lighthouse pass reads it even without
+        // route coverage); coverage gets its copy below.
+        if (!state) {
           const first = results[0][0].res, ns = first.notShown;
-          pageInfo.status = { httpStatus: first.httpStatus, finalUrl: first.finalUrl, authRequired: first.landed && (!ns || ns.kind === 'login') ? first.landed : ns && ns.kind === 'login' ? ns.to : first.issues.some((i) => i.rule === 'auth-required') ? 'sign-in page' : null, denied: first.denied || (ns && ns.kind === 'denied' && !ns.status ? ns.text : null), error: first.error, features: first.features };
+          pageInfo.status = { httpStatus: first.httpStatus, finalUrl: first.finalUrl, authRequired: first.landed && (!ns || ns.kind === 'login') ? first.landed : ns && ns.kind === 'login' ? ns.to : first.issues.some((i) => i.rule === 'auth-required') ? 'sign-in page' : null, denied: first.denied || (ns && ns.kind === 'denied' && !ns.status ? ns.text : null), notShown: ns || undefined, error: first.error, features: first.features };
           if (first.resources) pageInfo.resources = first.resources;
-          coverage.onResult(url, { ...pageInfo.status, quick });
+          if (coverage) coverage.onResult(url, { ...pageInfo.status, quick });
         }
         const issues = [];
         for (let si = 0; si < schemes.length; si++) {
@@ -602,7 +607,7 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
     }
     roleCoverage.pages = list.map((o) => ({ route: o.route, url: o.url, source: o.source, roles: Object.fromEntries(Object.entries(o.roles).map(([r, why]) => [r || 'default', why === null ? 'checked' : why.kind === 'unstable' ? 'differs by viewport' : o.expected && o.expected[r] ? 'denied (expected)' : (why.kind === 'login' ? 'sent to ' + why.to : why.kind === 'redirect' ? '→ ' + why.to : why.text) + (o.reported && o.reported[r] ? '' : why.kind === 'redirect' ? ' (ordinary redirect)' : ' (not a finding)')])) }));
   }
-  return { issues: allIssues, pages, roleCoverage, session: firstSession };
+  return { issues: allIssues, pages, roleCoverage, session: firstSession, roleSessions: Object.fromEntries(roleSessions) };
 }
 
 // The JSON a mock serves (for dynamic route parameters), or undefined.
@@ -644,8 +649,9 @@ export function sweepAssignment(widths, viewports) {
   return out;
 }
 
-// Findings that mergeIssues() groups together share this key.
-export const groupKey = (i) => [i.rule, i.selector || i.message, i.related ? i.related.selector : '', i.file || '', i.line || ''].join('|');
+// Findings that mergeIssues() groups together share this key. details.group separates findings of one rule
+// that are different defects on the same node (the Lighthouse pass: one per audit).
+export const groupKey = (i) => [i.rule, i.selector || i.message, i.related ? i.related.selector : '', i.file || '', i.line || '', (i.details && i.details.group) || ''].join('|');
 
 const STRESSED_RULES = ['text-overflow', 'text-crowding', 'text-clipped', 'content-overflow', 'viewport-overflow', 'text-overlap', 'element-overlap'];
 
