@@ -118,6 +118,8 @@ export async function main(argv) {
     ...(values['per-route'] || values['min-coverage'] || values['coverage-baseline'] ? { coverage: { perRoute: values['per-route'] ? +values['per-route'] : undefined, min: values['min-coverage'] ? +values['min-coverage'] : undefined, baseline: values['coverage-baseline'] } } : {}),
   };
   const format = values.json ? 'json' : values.format || 'pretty';
+  if (values['cpu-throttle'] === true) { process.stderr.write('renderlint: --cpu-throttle needs a rate from 1 to 20 (e.g. --cpu-throttle 4).\n'); return 2; }
+  if (values['cpu-throttle'] && !values.ux) console.warn('renderlint: --cpu-throttle applies to the --ux performance checks; without --ux it does nothing.');
   const quiet = values.quiet || format !== 'pretty';
   const log = quiet ? () => {} : (m) => process.stderr.write('\x1b[2m' + m + '\x1b[0m\n');
   const { check, formatPretty, formatMarkdown, formatGithub } = await import('./index.js');

@@ -86,14 +86,22 @@ async function fillForm(page) {
   return fields.length;
 }
 
+// The "throttling unavailable" note is logged once per process, not per page × viewport.
+let throttleUnavailable = false;
+
 export async function uxPass(page, args) {
   const { config, log = () => {} } = args;
   const rate = config.cpuThrottle;
   const phone = (page.viewportSize() || {}).width <= 480;
   if (!(rate > 1 && phone)) return uxPassInner(page, args, 1);
-  // Do not alter a shared --cdp browser, and keep non-Chromium runs best-effort.
-  if (config.cdp) {
-    log(`  ux: CPU throttling unavailable with --cdp; performance checks run unthrottled`);
+  const note = (why) => {
+    if (throttleUnavailable) return;
+    throttleUnavailable = true;
+    log(`  ux: CPU throttling unavailable ${why}; performance checks run unthrottled`);
+  };
+  // A shared browser reached over CDP (--cdp, RENDERLINT_CDP, or one the caller connected) is never altered.
+  if (config.cdp || page.context().browser()?.__renderlint) {
+    note('with a browser shared over CDP');
     return uxPassInner(page, args, 1);
   }
   let cdp;
@@ -101,7 +109,7 @@ export async function uxPass(page, args) {
     cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate });
   } catch (e) {
-    log(`  ux: CPU throttling unavailable; performance checks run unthrottled`);
+    note('in this browser');
     if (cdp) await cdp.detach().catch(() => {});
     return uxPassInner(page, args, 1);
   }

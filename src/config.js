@@ -156,8 +156,10 @@ export function normalize(c, cwd = process.cwd()) {
     if (out[k] !== undefined) out[k] = +out[k];
   }
   if (out.stress !== false && out.stress !== undefined && !(Number.isFinite(+out.stress) && +out.stress >= 1)) throw new Error(`renderlint: "stress" must be a factor >= 1 or false (got ${JSON.stringify(c.stress)})`);
-  if (!(Number.isFinite(+out.cpuThrottle) && +out.cpuThrottle >= 1 && +out.cpuThrottle <= 20)) throw new Error(`renderlint: "cpuThrottle" must be a number from 1 to 20 (got ${JSON.stringify(c.cpuThrottle)})`);
-  out.cpuThrottle = +out.cpuThrottle;
+  if (out.cpuThrottle === false || out.cpuThrottle === undefined || out.cpuThrottle === null) out.cpuThrottle = 1; // false: off
+  else if (out.cpuThrottle === true) throw new Error('renderlint: "cpuThrottle" must be a number from 1 to 20, or false for off (got true)');
+  else if (!(Number.isFinite(+out.cpuThrottle) && +out.cpuThrottle >= 1 && +out.cpuThrottle <= 20)) throw new Error(`renderlint: "cpuThrottle" must be a number from 1 to 20 (got ${JSON.stringify(c.cpuThrottle)})`);
+  else out.cpuThrottle = +out.cpuThrottle;
   // sweep: true is the default list (the same array, so normalizing twice keeps it recognizable); an explicit list is used as is
   const defaultSweep = out.sweep === true || out.sweep === undefined || out.sweep === SWEEP_WIDTHS;
   out.sweepBreakpoints = out.sweepBreakpoints !== false && defaultSweep;
