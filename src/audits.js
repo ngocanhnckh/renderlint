@@ -79,11 +79,15 @@ export async function collectAudits(page, { origin } = {}) {
         // would produce a finding that points at nothing, so it is dropped.
         const info = parsed.nodeId ? await describeNode(client, page, parsed.nodeId).catch(() => null) : null;
         if (parsed.nodeId && !info) continue;
+        // No violating node (deprecations, heavy ads, mixed content, bounce tracking):
+        // the finding is page-level, so it points at <body>, like the analyzer's own
+        // page-level findings (missing-viewport-meta reports document.body). An undefined
+        // selector shows up as '@ undefined' and breaks grouping/baseline keys.
         out.push({
           rule: 'browser-issue',
           severity: 'warn',
           message: parsed.msg(parsed.node),
-          ...(info && info.selector ? { selector: info.selector, text: info.text, rect: info.rect, source: info.source } : {}),
+          ...(info && info.selector ? { selector: info.selector, text: info.text, rect: info.rect, source: info.source } : { selector: 'body' }),
           details: { code: issue.code, ...parsed.details },
         });
       }

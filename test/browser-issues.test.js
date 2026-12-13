@@ -35,6 +35,9 @@ test('headless shell: quirks mode and deprecated APIs become browser-issue findi
   const all = byRule(res, 'browser-issue');
   const dump = all.map((i) => `${i.details.code}: ${i.message} @ ${i.selector}`).join('\n');
 
+  // every finding points at an element: node-less ones (deprecations) fall back to <body>
+  for (const i of all) assert.equal(typeof i.selector, 'string', `${i.details.code} has no selector\n${dump}`);
+
   const quirks = byCode(res, 'QuirksModeIssue');
   assert.equal(quirks.length, 1, dump);
   assert.match(quirks[0].message, /quirks mode/);
@@ -45,6 +48,7 @@ test('headless shell: quirks mode and deprecated APIs become browser-issue findi
   const types = deps.map((i) => i.details.type).sort();
   assert.deepEqual(types, ['PrefixedRequestAnimationFrame', 'XMLHttpRequestSynchronousInNonWorkerOutsideBeforeUnload'], dump);
   assert.ok(deps.every((i) => i.severity === 'warn'), dump);
+  assert.ok(deps.every((i) => i.selector === 'body'), 'deprecations are page-level\n' + dump);
   const xhr = deps.find((i) => i.details.type.startsWith('XMLHttpRequest'));
   assert.match(xhr.message, /synchronous XMLHttpRequest/);
   assert.match(xhr.message, /fetch/);

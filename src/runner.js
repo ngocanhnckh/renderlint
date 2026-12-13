@@ -643,8 +643,11 @@ export function sweepAssignment(widths, viewports) {
   return out;
 }
 
-// Findings that mergeIssues() groups together share this key.
-export const groupKey = (i) => [i.rule, i.selector || i.message, i.related ? i.related.selector : '', i.file || '', i.line || ''].join('|');
+// Findings that mergeIssues() groups together share this key. A page-level selector
+// (html/body/:root) is not an element: every such finding would share one key, so the
+// message decides instead (two different browser-issues both pointing at <body> stay two).
+const PAGE_LEVEL_SELECTOR = /^(?:html|body|:root)$/;
+export const groupKey = (i) => [i.rule, i.selector && !PAGE_LEVEL_SELECTOR.test(i.selector) ? i.selector : i.message, i.related ? i.related.selector : '', i.file || '', i.line || ''].join('|');
 
 const STRESSED_RULES = ['text-overflow', 'text-crowding', 'text-clipped', 'content-overflow', 'viewport-overflow', 'text-overlap', 'element-overlap'];
 
