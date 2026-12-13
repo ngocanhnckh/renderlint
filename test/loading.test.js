@@ -20,7 +20,7 @@ const run = (file, extra = {}, log) => check({
   targets: [join(dir, file)], browser, scan: false, configFile: false, cwd: join(here, '.tmp'), ...(log ? { log } : {}),
   config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, ...extra },
 });
-const UX_RULES = ['loading-state', 'layout-shift', 'action-feedback', 'ui-freeze', 'error-feedback', 'double-submit', 'dead-control', 'slow-render', 'empty-state', 'dialog-focus', 'back-navigation'];
+const UX_RULES = ['loading-state', 'layout-shift', 'action-feedback', 'ui-freeze', 'error-feedback', 'double-submit', 'dead-control', 'slow-render', 'empty-state', 'dialog-focus', 'back-navigation', 'bfcache'];
 const found = (res) => res.issues.filter((i) => UX_RULES.includes(i.rule));
 const dump = (res) => found(res).map((i) => `${i.rule}: ${i.message}`).join('\n');
 
@@ -138,6 +138,18 @@ test('--ux: Back after an in-app link: a replaced history entry, or a page that 
   assert.deepEqual(b.map((i) => i.details.action).sort(), ['Billing', 'Team'], dump(res));
   assert.match(b.find((i) => i.details.action === 'Team').message, /replace/);
   assert.match(b.find((i) => i.details.action === 'Billing').message, /popstate/);
+});
+
+test('--ux: a page that can\'t be restored from the back/forward cache: bfcache, naming the reason; a pagehide page is fine', async () => {
+  const bad = await run('bfcache.html', { ux: true, viewports: [1280] });
+  const b = found(bad).filter((i) => i.rule === 'bfcache');
+  assert.equal(b.length, 1, dump(bad));
+  assert.equal(b[0].severity, 'warn');
+  assert.match(b[0].message, /unload/);
+  assert.match(b[0].message, /pagehide/);
+  assert.deepEqual(b[0].details.reasons, ['UnloadHandlerExistsInMainFrame']);
+  const ok = await run('bfcache-ok.html', { ux: true, viewports: [1280] });
+  assert.deepEqual(found(ok).filter((i) => i.rule === 'bfcache'), [], dump(ok));
 });
 
 test('--ux: a filter dropdown that refetches with no sign of it: action-feedback', async () => {

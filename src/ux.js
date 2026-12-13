@@ -8,6 +8,7 @@
 //   dead-control     a button that does nothing at all
 //   dialog-focus     a dialog it opens doesn't take focus, ignores Escape, or loses focus on close
 //   back-navigation  after an in-app link, the browser's Back button doesn't bring the page back
+//   bfcache          the page can't be restored from the back/forward cache, so Back reloads it and loses scroll and state
 // And for the page: slow-render (largest content later than 4s), ui-freeze while loading,
 // error-feedback when its data fails to load, empty-state when its lists come back empty.
 // Requests that change data (POST, PUT, PATCH, DELETE) are answered by renderlint with 200 {} and
@@ -35,6 +36,63 @@ const SUBMIT_LABEL = /\b(save|submit|send|pay|purchase|checkout|check out|place 
 // buttons whose real effect can't be undone: skipped when writes are allowed to reach the server
 const DESTRUCTIVE_LABEL = /\b(delete|remove|destroy|erase|wipe|deactivate|disable account|close account|unsubscribe|revoke|cancel (subscription|plan|order|account|membership)|refund|reset)\b/i;
 const secs = (ms) => (ms / 1000).toFixed(1).replace(/\.0$/, '') + 's';
+
+// bfcache: what Chrome reports (CDP Page.backForwardCacheNotUsed) is not under the page's control and
+// is never reported — the harness / browser itself (circumstantial, headless), or the environment.
+const BFCACHE_SKIP = /^(Circumstantial|BrowsingInstanceNotSwapped|BackForwardCacheDisabled|BackForwardCacheDisabledForDelegate|BackForwardCacheDisabledByCommandLine|MainResourceHasCacheControlNoStore|JsNetworkRequestReceivedCacheControlNoStoreResource|CacheControlNoStore|NotMainFrame|.*Extension.*|GrantedMediaStreamAccess|WebView.*|ContentIsolated)/i;
+// plain-language fix per Chrome reason id (notRestoredReasons / CDP)
+const BFCACHE_ADVICE = [
+  [/^unload/i, 'the page registers an `unload` handler. Move its work to `pagehide` (`addEventListener(\'pagehide\', …)`), which doesn\'t block the cache; for analytics use `navigator.sendBeacon` on `pagehide` or `visibilitychange`'],
+  [/cachecontrolnostore|cache-control: no-store/i, 'the main page is served with `Cache-Control: no-store`, which keeps it out of the cache. Serve the HTML without `no-store` (for example `no-cache`, which still revalidates) if it isn\'t sensitive, or accept the reload for pages that must stay private'],
+  [/websocket|webtransport|webserial|webbluetooth|webusb|webhid|openconnection|connection/i, 'the page keeps an open connection (WebSocket, WebTransport, serial/Bluetooth/USB). Close it on `pagehide` and reopen it on `pageshow` (`event.persisted` tells you the page came back from the cache)'],
+  [/broadcastchannel|sharedworker/i, 'the page uses a BroadcastChannel or SharedWorker that stays open. Close it on `pagehide` and reopen on `pageshow`'],
+  [/indexeddb|weblock|lock/i, 'an IndexedDB transaction or a Web Lock is held open. Let transactions finish and release locks on `pagehide`'],
+  [/windowopener|window\.opener|opener/i, 'another tab holds `window.opener` to this page (it was opened by a link without `rel="noopener"`). Add `rel="noopener"` to links that open new tabs'],
+  [/serviceworker|service worker/i, 'a service worker version in use keeps the page out of the cache in some cases; keep the service worker simple and up to date'],
+  [/plugins|plugin/i, 'the page uses a plugin (a PDF viewer or a Flash-era embed), which blocks the cache'],
+  [/fetch|request in flight|outstanding|networkrequest/i, 'the page navigates away while a request is still in flight. Let requests finish before the user leaves, or cancel them on `pagehide`'],
+];
+
+// The bfcache check: navigate away to a same-origin page and back, and read why Chrome couldn't
+// restore the page from the back/forward cache (CDP Page.backForwardCacheNotUsed, Chrome's own list).
+// Pages served `no-store` by renderlint's own static server, or blocked only by the harness/headless,
+// are not reported.
+async function checkBfcache(page, { url, config, on, origin, log, issues }) {
+  if (!on('bfcache')) return;
+  const startUrl = page.url();
+  let session;
+  const explanations = [];
+  try {
+    session = await page.context().newCDPSession(page);
+    await session.send('Page.enable');
+    session.on('Page.backForwardCacheNotUsed', (e) => explanations.push(e));
+  } catch (e) {
+    log(`  ux: bfcache check skipped (no CDP: ${String(e && e.message || e).split('\n')[0]})`);
+    return;
+  }
+  try {
+    // away to a cheap same-origin page, then back; the not-used event fires for the page we left.
+    await page.goto(origin + '/', { waitUntil: 'commit', timeout: 3000 }).catch(() => {});
+    if (page.url() === startUrl) await page.goto('data:text/html,<title>away</title>', { waitUntil: 'commit', timeout: 3000 }).catch(() => {});
+    await sleep(300);
+    await page.goBack({ waitUntil: 'commit', timeout: 3000 }).catch(() => {});
+    await sleep(500);
+  } finally {
+    await session.detach().catch(() => {});
+  }
+  const last = explanations[explanations.length - 1];
+  if (!last) return; // the page restored fine, or nothing was reported
+  const list = (last.notRestoredExplanations || []).map((x) => ({ type: x.type, reason: x.reason }));
+  const actionable = list.filter((x) => !BFCACHE_SKIP.test(x.reason) && !BFCACHE_SKIP.test(x.type));
+  if (!actionable.length) return;
+  const advice = (r) => (BFCACHE_ADVICE.find(([re]) => re.test(r)) || [null, 'see the reason id for what keeps the page out of the cache'])[1];
+  const parts = actionable.map((x) => advice(x.reason));
+  const uniq = [...new Set(parts)];
+  issues.push({ rule: 'bfcache', severity: 'warn', selector: 'body',
+    message: `The page can't be restored from the back/forward cache, so Back reloads it completely: the user waits and loses their scroll position, filters and form state. ${uniq.map((a, i) => (uniq.length > 1 ? `${i + 1}) ` : '') + a[0].toUpperCase() + a.slice(1)).join('. ')}. Chrome DevTools → Application → Back/forward cache runs the same test on your page.`,
+    details: { reasons: actionable.map((x) => x.reason), allReasons: list.map((x) => x.reason), from: startUrl.replace(origin, '') || '/' } });
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 // Test data for a form field, from its type, name, label and autocomplete; a value that matches
@@ -120,6 +178,9 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
         details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start) } });
     }
   }
+
+  // ---- the page's back/forward cache: navigate away and back before any routing (routing turns the HTTP cache off)
+  await checkBfcache(page, { url, config, on, origin, log, issues });
 
   const ctl = await requestControl(page, { mockMutations: !allowWrites, mockIf: allowWrites ? null : (u) => looksDestructive(u) });
   const fresh = async () => {

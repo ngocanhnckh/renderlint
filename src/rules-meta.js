@@ -339,6 +339,12 @@ export const RULES = {
     summary: 'After an in-app link (a client-side route change), the browser\'s Back button doesn\'t bring the previous page back: the route change replaced the history entry, so Back skips the page, or the address changes back while the page keeps showing the new one (the app ignores popstate). Checked by `--ux` on in-app links that change the route.',
     fix: 'Navigate with the router\'s own links and push navigation (`<Link>`, `router.push`, `navigate(path)`); keep `replace` for redirects. If you change the URL with `history.pushState` yourself, render the matching view on `popstate`.',
   },
+  'bfcache': {
+    severity: 'warn',
+    category: 'ux',
+    summary: 'The page can\'t be restored from the browser\'s back/forward cache, so pressing Back reloads it completely: the user waits and loses their scroll position, filters and form state. Checked by `--ux`: it navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache). Typical blockers: an `unload` handler, `Cache-Control: no-store` on the page, open connections (WebSocket, BroadcastChannel), or another tab holding `window.opener` to it. Reasons outside the page\'s control (the test environment itself) are not reported.',
+    fix: 'Move `unload` handlers to `pagehide` (send analytics with `navigator.sendBeacon`), serve the page without `Cache-Control: no-store` when it isn\'t sensitive, close connections (WebSocket, BroadcastChannel) on `pagehide` and reopen them on `pageshow`, and add `rel="noopener"` to links that open the page in a new tab.',
+  },
   'popup-obscured': {
     severity: 'error',
     category: 'overlap',

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The UX pass
+
+- New rule `bfcache` (warn, `--ux`): the page can't be restored from the browser's back/forward cache, so pressing Back reloads it completely and the user loses scroll position, filters and form state. `--ux` navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache), naming the page's blockers with a fix each: an `unload` handler (move it to `pagehide`), `Cache-Control: no-store`, open connections, `window.opener`. Reasons outside the page's control (the test environment itself, a headless browser, `no-store` added by renderlint's own static server) are not reported. Chromium is now launched without Playwright's `--disable-back-forward-cache` flag so the reasons reflect real browsers.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.
