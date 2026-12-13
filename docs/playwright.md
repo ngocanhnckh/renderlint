@@ -53,7 +53,7 @@ The module never imports `@playwright/test` itself; it extends the `test` you pa
 |---|---|---|
 | `auto` | `'visits'` | `'visits'`: end-of-test check plus replay of every visited URL. `'end'`: end-of-test check only. `false`: only explicit `renderlint()` calls. |
 | `role` | the project name | Name in the report, and what identical states are grouped by. One Playwright project per role works out of the box. |
-| `failTests` | `false` | Also fail the test itself on errors. By default tests keep their result and the reporter fails the run. |
+| `failTests` | `false` | Also fail the test itself on errors, or on a failed error-level `assert` budget (a passing budget lets the test pass). By default tests keep their result and the reporter fails the run. |
 | `checkFailed` | `false` | Also check the end state of failed tests. |
 | `replayMocks` | `true` | Replay the JSON responses the test received when re-opening visited URLs. |
 | any renderlint key | | `viewports`, `rules`, `ignore`, `stress`, `sweep`… `renderlint.config.*` is read too. |

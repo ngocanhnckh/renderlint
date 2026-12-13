@@ -71,7 +71,7 @@ export default class RenderlintReporter {
     };
     const failOn = this.options.failOn || config.failOn;
     let ok = failOn === 'never' ? true : failOn === 'warn' ? stats.errors + stats.warnings === 0 : stats.errors === 0;
-    if (failOn !== 'never' && assertionResults.some((r) => !r.passed && r.level === 'error')) ok = false;
+    if (failOn !== 'never' && assertionResults.some((r) => !r.passed && (r.level === 'error' || (r.level === 'warn' && failOn === 'warn')))) ok = false;
     const result = { ok, issues, pages, stats, config };
     if (assertionResults.length) result.assertions = assertionResults;
     mkdirSync(config.outputDir, { recursive: true });

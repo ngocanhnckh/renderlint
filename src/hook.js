@@ -44,12 +44,20 @@ async function incremental(cwd, check) {
     updatePageMap(config.outputDir, map, plan, { issues: [] });
     return { skip: true };
   }
+  // Count budgets see only the re-checked routes here and would fire on the partial count,
+  // so they are dropped from this run (a full run checks them again). Bare-level assertions
+  // and the preset stay in force.
+  const budgets = (config.assert && Object.entries(config.assert.assertions || {}).filter(([, a]) => a.maxCount !== null).map(([p]) => p)) || [];
+  if (budgets.length) {
+    const { assertions, ...rest } = config.assert;
+    config = { ...config, assert: { ...rest, assertions: Object.fromEntries(Object.entries(assertions || {}).filter(([, a]) => a.maxCount === null)) } };
+  }
   // routes that still had errors are checked again too (only their instances), so the agent sees those errors
   const affected = plan.routes.length;
   const extra = plan.failing.filter((r) => !plan.routes.includes(r.pattern));
   plan.paths = Array.from(new Set([...plan.paths, ...extra.flatMap((r) => r.checked)]));
   plan.routes = [...plan.routes, ...extra.map((r) => r.pattern)];
-  const result = await check({ cwd, log: () => {}, config: { pages: plan.paths, crawl: false, routes: false } });
+  const result = await check({ cwd, log: () => {}, config: { ...config, pages: plan.paths, crawl: false, routes: false } });
   const stale = updatePageMap(config.outputDir, map, plan, result);
   // routes not checked again that still had errors in the last run keep the hook blocking, as a full run would
   if (stale.length) {
@@ -58,7 +66,8 @@ async function incremental(cwd, check) {
   }
   const scope = ` (re-checked ${affected} of ${map.routes.length} route(s) affected by ${plan.changed.length} changed file(s)` +
     (extra.length ? `, and ${extra.map((r) => r.pattern).join(', ')}, which had errors in the last run` : '') +
-    (stale.length ? `; ${stale.map((r) => r.pattern).join(', ')} still had errors in the last run` : '') + ')';
+    (stale.length ? `; ${stale.map((r) => r.pattern).join(', ')} still had errors in the last run` : '') +
+    (budgets.length ? `; count budgets ${budgets.map((p) => JSON.stringify(p)).join(', ')} skipped here, a full run checks them` : '') + ')';
   return { result, scope };
 }
 

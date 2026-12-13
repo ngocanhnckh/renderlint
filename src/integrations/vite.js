@@ -54,7 +54,10 @@ start(${JSON.stringify({ rules: rules || {}, overlay })}, (report) => { if (impo
       const result = await check({ targets: [outDir], cwd: config.root, config: { base: config.base, rules: rules || {}, ...checkConfig } });
       const text = formatPretty(result, { cwd: config.root });
       if (!result.ok) {
-        const err = new Error(`renderlint: ${result.stats.errors} UI defect(s) — build failed.\n\n${text}\n`);
+        const failed = (result.assertions || []).filter((a) => !a.passed);
+        // an assert budget can fail the build on warning-level findings (stats.errors is 0)
+        const what = failed.length && result.stats.errors === 0 ? `${failed.length} assertion budget(s) exceeded` : `${result.stats.errors} UI defect(s)`;
+        const err = new Error(`renderlint: ${what} — build failed.\n\n${text}\n`);
         err.stack = err.message; // keep the output readable
         throw err;
       }

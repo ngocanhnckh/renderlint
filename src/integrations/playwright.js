@@ -29,6 +29,7 @@ import { appendFileSync, mkdirSync, openSync, closeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { loadConfig } from '../config.js';
+import { applyAssertions } from '../assertions.js';
 import { checkLive, liveConfig, stateKey } from '../live.js';
 import { runChecks, normalizeUrl, READY_INIT } from '../runner.js';
 import { sessionStorageScript } from '../auth.js';
@@ -141,8 +142,15 @@ export function withRenderlint(base, defaults = {}) {
           _renderlintReplays.push({ url: v.url, role, opts, storageState, sessionStorage: Object.keys(session).length ? { [origin]: session } : {}, mocks: Object.fromEntries(responses) });
         }
       }
-      if (opts.failTests && errors.length) {
-        throw new Error(`renderlint: ${errors.length} UI defect(s) in the state this test left the page in:\n` + errors.slice(0, 10).map((i) => `  ${i.rule} @${i.viewport}px: ${i.message}${i.selector ? '\n      at ' + i.selector : ''}`).join('\n'));
+      if (opts.failTests) {
+        // Respect the assert block: a failed error-level budget fails the test even on warnings;
+        // a passing one (e.g. "at most 3 warnings") does not.
+        const cfg = await configFor(opts);
+        const { results: budgets } = cfg.assert ? applyAssertions(issues, cfg) : { results: [] };
+        const failedBudget = budgets.find((r) => !r.passed && r.level === 'error');
+        if (errors.length || failedBudget) {
+          throw new Error(`renderlint: ${errors.length} UI defect(s)${failedBudget ? ` and assert "${failedBudget.pattern}" failed (${failedBudget.count} > ${failedBudget.maxCount})` : ''} in the state this test left the page in:\n` + errors.slice(0, 10).map((i) => `  ${i.rule} @${i.viewport}px: ${i.message}${i.selector ? '\n      at ' + i.selector : ''}`).join('\n'));
+        }
       }
     },
 

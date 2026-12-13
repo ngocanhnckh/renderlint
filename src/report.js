@@ -224,7 +224,7 @@ export function formatMarkdown(result) {
   }
   if (result.assertions && result.assertions.length) {
     out.push('', `## Assertions (${result.config.assert.preset})`, '');
-    for (const a of result.assertions) out.push(`- ${a.passed ? '✅' : a.level === 'error' ? '❌' : '⚠️'} ${a.message}`);
+    for (const a of result.assertions) out.push(`- ${a.passed ? '✔' : a.level === 'error' ? '✖' : '⚠'} ${a.message}`);
   }
   return out.join('\n');
 }

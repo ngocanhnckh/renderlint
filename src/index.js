@@ -247,7 +247,7 @@ export async function check(options = {}) {
       const b = applyBaseline(issues, bl, checkedPages, { sourceScan: !!doScan });
       stats.baseline = { file: relPath(b.file, cwd), known: b.known, fixed: b.fixed };
     }
-    // LHCI-style assertions: re-sever findings (assertions > rules > preset) and check count budgets
+    // LHCI-style assertions: re-sever findings (bare-level assertions > rules > preset) and check count budgets
     // after the baseline, so only findings not in it count.
     let assertionResults = [];
     if (config.assert) {
@@ -263,8 +263,9 @@ export async function check(options = {}) {
     const result = { ok: config.failOn === 'never' ? true : config.failOn === 'warn' ? stats.errors + stats.warnings === 0 : stats.errors === 0, issues, pages, stats, config, coverage: cov };
     if (assertionResults.length) {
       result.assertions = assertionResults;
-      // a failed error-level assertion fails the run, even when failOn would let warnings pass
-      if (config.failOn !== 'never' && assertionResults.some((r) => !r.passed && r.level === 'error')) result.ok = false;
+      // a failed error-level budget fails the run, even when failOn would let warnings pass; a failed
+      // warn-level budget fails it too under failOn: "warn" (budgets only gate; findings are not re-severed)
+      if (config.failOn !== 'never' && assertionResults.some((r) => !r.passed && (r.level === 'error' || (r.level === 'warn' && config.failOn === 'warn')))) result.ok = false;
     }
     // what each role was shown, page by page (and what the runtime route discovery skipped)
     if (roleCoverage && (roleCoverage.pages || roleCoverage.framework || roleCoverage.skipped.length || roleCoverage.overLimit)) result.roleCoverage = roleCoverage;

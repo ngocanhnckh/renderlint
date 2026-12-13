@@ -365,7 +365,7 @@ Or in config, by selector or page: `"ignore": [{ "rule": "contrast", "selector":
 }
 ```
 
-LHCI-style budgets go in `assert`: `"assert": { "preset": "renderlint:recommended", "assertions": { "dead-link": ["error", { "maxCount": 0 }], "*": ["warn", { "maxCount": 3 }] } }` — no dead links at all, and the run fails (as warnings) past 3 findings of any kind. `maxCount` counts findings as reported, baselined ones excluded; `renderlint:strict` turns every warning into an error. Assertions > `rules` > preset. Details: [docs/configuration.md](docs/configuration.md).
+LHCI-style budgets go in `assert`: `"assert": { "preset": "renderlint:recommended", "assertions": { "dead-link": ["error", { "maxCount": 0 }], "*": ["warn", { "maxCount": 3 }] } }` — fail as an error on any dead link, fail as a warning past 3 findings of any kind. `maxCount` only gates (it never re-severs findings) and counts findings as reported (one per element), baselined ones excluded; `renderlint:strict` turns every finding without a `rules` entry or assertion into an error. Assertions > `rules` > preset. Details: [docs/configuration.md](docs/configuration.md).
 
 All options: [docs/configuration.md](docs/configuration.md).
 

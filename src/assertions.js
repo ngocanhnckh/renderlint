@@ -12,6 +12,24 @@ export const PRESETS = Object.freeze({
 
 const LEVEL_RANK = { off: 0, warn: 1, error: 2 };
 
+// A rule an assertion applies to is unambiguous. A glob may overlap other patterns
+// ("text-*" and "*"), so it must match at least two known rule ids.
+function checkPattern(pattern, { double = false } = {}) {
+  const key = `${double ? '1' : '0'}:${pattern}`;
+  if (checkedPatterns.has(key)) return;
+  checkedPatterns.add(key);
+  if (!pattern.includes('*')) {
+    if (!RULES[pattern]) console.warn(`renderlint: unknown rule "${pattern}" in assert.assertions`);
+    return;
+  }
+  const re = globToRe(pattern);
+  const hits = Object.keys(RULES).filter((id) => re.test(id));
+  if (hits.length < 2 && (!double || hits.length === 0)) {
+    console.warn(`renderlint: assertion pattern "${pattern}" matches ${hits.length ? `only "${hits[0]}"` : 'no rule id'} — globs must match at least two (use the rule id itself for one rule)`);
+  }
+}
+const checkedPatterns = new Set(); // warn once per pattern per process (config is normalized twice)
+
 // A pattern is a rule id or a glob over rule ids ("text-*", "*").
 function globToRe(pattern) {
   return new RegExp('^' + pattern.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
@@ -23,6 +41,9 @@ export function normalizeAssert(assert) {
     throw new Error('renderlint: "assert" must be an object: { "preset": "renderlint:recommended", "assertions": { "dead-link": ["error", { "maxCount": 0 }] } }');
   }
   const out = { preset: 'renderlint:recommended', assertions: {} };
+  for (const k of Object.keys(assert)) {
+    if (k !== 'preset' && k !== 'assertions') throw new Error(`renderlint: unknown key "${k}" in "assert" (use preset | assertions)`);
+  }
   if (assert.preset !== undefined) {
     if (!PRESETS[assert.preset]) throw new Error(`renderlint: unknown assert preset ${JSON.stringify(assert.preset)} (use ${Object.keys(PRESETS).join(' | ')})`);
     out.preset = assert.preset;
@@ -33,20 +54,22 @@ export function normalizeAssert(assert) {
     }
     for (const [pattern, entry] of Object.entries(assert.assertions)) {
       if (!pattern || typeof pattern !== 'string') throw new Error(`renderlint: assertion key ${JSON.stringify(pattern)} must be a rule id or a glob (e.g. "dead-link", "text-*", "*")`);
-      if (!pattern.includes('*') && !RULES[pattern]) console.warn(`renderlint: unknown rule "${pattern}" in assert.assertions`);
+      checkPattern(pattern);
       let level, opts = {};
       if (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') {
         level = entry === 0 || entry === false ? 'off' : entry === 1 ? 'warn' : entry === 2 || entry === true ? 'error' : entry;
-      } else if (Array.isArray(entry) && entry.length === 2 && (typeof entry[0] === 'string' || typeof entry[0] === 'number' || typeof entry[0] === 'boolean') && entry[1] && typeof entry[1] === 'object' && !Array.isArray(entry[1])) {
+      } else if (Array.isArray(entry) && entry.length >= 1 && entry.length <= 2 && (typeof entry[0] === 'string' || typeof entry[0] === 'number' || typeof entry[0] === 'boolean') && (entry.length === 1 || (entry[1] && typeof entry[1] === 'object' && !Array.isArray(entry[1])))) {
+        // ["error"] (like LHCI) or ["error", { maxCount: n }]
         level = entry[0] === 0 || entry[0] === false ? 'off' : entry[0] === 1 ? 'warn' : entry[0] === 2 || entry[0] === true ? 'error' : entry[0];
-        opts = entry[1];
+        opts = entry[1] || {};
       } else if (!Array.isArray(entry) && typeof entry === 'object' && ASSERT_LEVELS.includes(entry.level) && (entry.maxCount === null || entry.maxCount === undefined || Number.isInteger(entry.maxCount)) && Object.keys(entry).every((k) => k === 'level' || k === 'maxCount')) {
         out.assertions[pattern] = { level: entry.level, maxCount: entry.maxCount ?? null }; // already normalized (config is normalized twice)
+        checkPattern(pattern, { double: true });
         continue;
       } else {
         throw new Error(`renderlint: assertion "${pattern}" must be a level ("off" | "warn" | "error") or [level, { "maxCount": n }] (got ${JSON.stringify(entry)})`);
       }
-      if (!ASSERT_LEVELS.includes(level)) throw new Error(`renderlint: assertion "${pattern}" has invalid level ${JSON.stringify(entry[0] ?? entry)} (use off | warn | error)`);
+      if (!ASSERT_LEVELS.includes(level)) throw new Error(`renderlint: assertion "${pattern}" has invalid level ${JSON.stringify(level)} (use off | warn | error)`);
       const norm = { maxCount: null };
       if (opts.maxCount !== undefined && opts.maxCount !== null) {
         if (!(Number.isInteger(opts.maxCount) && opts.maxCount >= 0)) throw new Error(`renderlint: assertion "${pattern}" maxCount must be an integer >= 0 (got ${JSON.stringify(opts.maxCount)})`);
@@ -61,16 +84,15 @@ export function normalizeAssert(assert) {
   return out;
 }
 
-// One finding's level: the assertion whose pattern matches its rule (assertions > rules > preset);
-// none: the preset's, else the rule's config severity ("rules" already in i.severity) or the preset's.
+// One finding's level: the bare-level assertion whose pattern matches its rule (assertions > rules > preset);
+// none: the preset's, else the rule's config severity (already applied in i.severity). An assertion with a
+// maxCount only gates: it never changes severity, so a budget can't fail the run twice (finding AND budget).
 function levelFor(rule, assertions) {
   let exact, star = null;
   for (const [pattern, a] of Object.entries(assertions)) {
+    if (a.maxCount !== null) continue; // budgeted assertions only gate; they don't re-sever findings
     if (pattern === rule) exact = exact && LEVEL_RANK[exact.level] >= LEVEL_RANK[a.level] ? exact : a;
-    else if (pattern === '*' || globToRe(pattern).test(rule)) {
-      if (a.maxCount !== null) continue; // budgeted globs only gate; they don't re-sever findings
-      star = star && LEVEL_RANK[star.level] >= LEVEL_RANK[a.level] ? star : a;
-    }
+    else if (pattern === '*' || globToRe(pattern).test(rule)) star = star && LEVEL_RANK[star.level] >= LEVEL_RANK[a.level] ? star : a;
   }
   return exact || star || null;
 }
@@ -87,7 +109,8 @@ export function applyAssertions(issues, config) {
     let sev;
     const a = levelFor(i.rule, assertions);
     if (a) sev = a.level === 'off' ? 'off' : a.level;
-    else sev = presetStar ? presetStar.level : (i.severity === 'error' ? 'error' : 'warn'); // recommended preset: keep
+    else if (presetStar && config.rules[i.rule] === undefined) sev = presetStar.level; // an explicit "rules" entry beats the preset
+    else sev = i.severity; // recommended preset or an explicit rules entry: keep
     if (sev !== i.severity) {
       if (!changed) { issues = issues.slice(); changed = true; }
       issues[issues.indexOf(i)] = { ...i, severity: sev };
