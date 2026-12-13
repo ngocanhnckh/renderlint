@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
+import https from 'node:https';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
 
@@ -112,4 +115,33 @@ test('wrapped labels, aria-labeled, hidden and honeypot fields stay silent', asy
   const res = await check(opts(join(here, 'fixtures/clean/form-markup-spa.html')));
   const bad = res.issues.filter((i) => i.rule === 'browser-issue' || i.rule === 'form-markup');
   assert.equal(bad.length, 0, bad.map((i) => i.message).join('\n'));
+});
+
+test('the same form repeated per tab, dialog or breakpoint stays silent (Chrome checks per form)', async () => {
+  // review probes tabs.html / dialog.html: duplicate ids across different forms are not a defect
+  const res = await check(opts(join(here, 'fixtures/clean/form-markup-groups.html')));
+  const bad = res.issues.filter((i) => i.rule === 'browser-issue' || i.rule === 'form-markup');
+  assert.equal(bad.length, 0, bad.map((i) => i.message).join('\n'));
+});
+
+test('a subresource blocked as mixed content is one broken-resource finding, not three', async () => {
+  // Chrome reports the same blocked request as a console error ("Mixed Content: …"), a
+  // failed request and an Audits MixedContentIssue; only the broken-resource finding must
+  // remain. example.invalid is used because loopback is a trustworthy origin and its
+  // mixed content is not blocked.
+  const tmp = join(here, '.tmp');
+  execSync(`openssl req -x509 -newkey rsa:2048 -keyout "${join(tmp, 'test-k.pem')}" -out "${join(tmp, 'test-c.pem')}" -days 2 -nodes -subj "/CN=localhost"`, { stdio: 'pipe' });
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>M</title><script src="http://example.invalid/a.js"></scr` + `ipt></head><body><main><h1>M</h1></main></body></html>`;
+  const srv = https.createServer({ key: readFileSync(join(tmp, 'test-k.pem')), cert: readFileSync(join(tmp, 'test-c.pem')) }, (req, res) => { res.setHeader('content-type', 'text/html'); res.end(html); });
+  await new Promise((r) => srv.listen(0, r));
+  try {
+    const res = await check(opts(`https://localhost:${srv.address().port}/`));
+    const dump = res.issues.map((i) => `${i.rule}: ${i.message}`).join('\n');
+    const blocked = res.issues.filter((i) => /example\.invalid/.test(i.message) || (i.details && /example\.invalid/.test(i.details.url || '')));
+    assert.equal(blocked.length, 1, 'one finding for the blocked script\n' + dump);
+    assert.equal(blocked[0].rule, 'broken-resource', dump);
+    assert.match(blocked[0].message, /mixed content/);
+  } finally {
+    srv.close();
+  }
 });

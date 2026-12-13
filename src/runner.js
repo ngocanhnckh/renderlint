@@ -859,6 +859,7 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     const loc = m.location() && m.location().url;
     if (loc && !loc.startsWith(origin) && !loc.startsWith('webpack') && !/^(?:blob|data):/.test(loc)) return;
     const msg = text.split('\n')[0].slice(0, 300);
+    if (/^Mixed Content:/i.test(msg)) { mixedConsole.push(msg); return; } // deferred: see flushMixedConsole
     if (consoleSeen.has(msg)) return;
     consoleSeen.add(msg);
     const coldChunk = coldChunkError(msg, origin, config);
@@ -866,6 +867,25 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
   });
   const failed = new Set();
   const jsonReads = [];
+  // A resource blocked as mixed content would otherwise be reported three times: Chrome
+  // logs a console error ("Mixed Content: … requested an insecure script '…'. This request
+  // has been blocked…"), the request fails, and Audits adds a MixedContentIssue. The console
+  // error arrives before the requestfailed event, so it is held back and reported only when
+  // the URL never lands in `failed`; the Audits issue is skipped via audits.js's skip. One
+  // broken-resource finding stands for all three.
+  const mixedConsole = [];
+  const flushMixedConsole = () => {
+    for (const msg of mixedConsole) {
+      // "The page at 'https://…' … requested an insecure script 'http://…'": the insecure
+      // URL is the second quoted one, the http:// one.
+      const quoted = msg.match(/'(http:\/\/[^']+)'/);
+      if (quoted && failed.has(quoted[1])) continue; // already a broken-resource finding
+      if (consoleSeen.has(msg)) continue;
+      consoleSeen.add(msg);
+      issues.push({ rule: 'console-error', severity: 'warn', message: 'console.error: ' + msg });
+    }
+    mixedConsole.length = 0;
+  };
   page.on('response', (r) => {
     if (phase !== 'main') return;
     if (/^(fetch|xhr)$/.test(r.request().resourceType()) && /json/.test(r.headers()['content-type'] || '') && !notStressed(r.url(), config)) {
@@ -975,13 +995,14 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     lap('analyze');
     issues.push(...res.issues);
     // Chrome's own findings from the load. The analyzer is evaluated already, so a violating
-    // node resolves to the analyzer's selector. A finding is dropped when the same element or
-    // resource already has a finding (per element, not per rule: two defects on one element
-    // are two findings).
+    // node resolves to the analyzer's selector. A mixed-content finding is dropped when its
+    // resource is already a broken-resource finding (the requestfailed handler got there
+    // first), keyed by URL. Held-back mixed-content console errors are flushed first: they
+    // join the console errors only when their URL was never reported as a broken resource.
+    flushMixedConsole();
     if (audits) {
-      const reported = new Set(issues.map((i) => (i.rule && i.selector ? i.rule + '@' + i.selector : null)).filter(Boolean));
       const urls = new Set(issues.map((i) => i.details && i.details.url).filter(Boolean));
-      issues.push(...await audits.findings({ skip: (f) => (f.selector && reported.has(f.rule + '@' + f.selector)) || (f.url && urls.has(f.url)) }));
+      issues.push(...await audits.findings({ skip: (f) => !!(f.url && urls.has(f.url)) }));
       lap('audits');
     }
 

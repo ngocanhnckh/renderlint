@@ -11,7 +11,9 @@
 //   it fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields — far too
 //   noisy for a linter, and unlabeled-control covers the visible case that matters.
 
-const AUTOFILL_TYPES = /^(text|search|email|password|url|tel|number|date|datetime-local|month|time|week)$/;
+// Text-like types only (Chrome excludes the date/time pickers datetime-local, time and
+// week from its form checks, and hidden, checkbox, radio, file and the button types).
+const AUTOFILL_TYPES = /^(text|search|email|password|url|tel|number|date|month)$/;
 
 // The fields Chrome's form checks consider: inputs that take typed input (hidden, checkbox,
 // radio, file and the button types are out), plus <select> and <textarea>. Visible or not:
@@ -40,23 +42,30 @@ RL.rule({
   run(ctx) {
     const fields = formFields();
 
-    // Two fields share an id. One finding per shared id, on the first field that has it
-    // (Chrome reports the id, not each field). A repeated id also breaks every <label for>
-    // and getElementById that points at it.
-    const byId = new Map();
+    // Two fields share an id. Chrome checks per form (all fields without a form count as
+    // one shared group): the same form markup repeated per tab, per dialog, or per
+    // breakpoint in a responsive layout is NOT a defect. One finding per shared id, on the
+    // first field that has it (Chrome reports the id, not each field). A repeated id also
+    // breaks every <label for> and getElementById that points at it.
+    const groups = new Map(); // form element (null = the form-less group) -> id -> fields
     for (const el of fields) {
       if (!el.id) continue;
+      const form = el.form || null;
+      if (!groups.has(form)) groups.set(form, new Map());
+      const byId = groups.get(form);
       if (!byId.has(el.id)) byId.set(el.id, []);
       byId.get(el.id).push(el);
     }
-    for (const [id, els] of byId) {
-      if (els.length < 2) continue;
-      if (RL.isIgnored(els[0], 'form-markup')) continue;
-      ctx.report({
-        rule: 'form-markup', el: els[0], related: els[1], severity: 'warn',
-        message: `Two form fields share id="${id}": their labels and autofill can point at only one of them. Give each field a unique id and point each <label for> at its own field.`,
-        details: { id, count: els.length },
-      });
+    for (const byId of groups.values()) {
+      for (const [id, els] of byId) {
+        if (els.length < 2) continue;
+        if (RL.isIgnored(els[0], 'form-markup')) continue;
+        ctx.report({
+          rule: 'form-markup', el: els[0], related: els[1], severity: 'warn',
+          message: `Two form fields share id="${id}" in the same form: their labels and autofill can point at only one of them. Give each field a unique id and point each <label for> at its own field.`,
+          details: { id, count: els.length },
+        });
+      }
     }
 
     // An empty autocomplete attribute: the browser can't autofill the field.

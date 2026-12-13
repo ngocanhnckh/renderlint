@@ -4,16 +4,18 @@
 // is opened per page, Audits.enable is sent before navigation, and Audits.issueAdded is
 // collected during the load.
 //
-// Empirically (Chromium 1255, headless shell vs full Chrome, probe in test/browser-issues.test.js):
-// QuirksMode, Deprecation, MixedContent issues fire in both; the form GenericIssues
-// (duplicate input ids, a <label for> pointing at a name, an empty autocomplete) fire only
-// in a full Chrome, so reporting them here would give different findings on different
-// machines. Those checks run in-page instead (src/analyzer/rules/form-markup.js), where the
-// DOM proves them in every browser. Chrome's FormEmptyIdAndNameAttributesForInputError is
-// not mirrored anywhere: it fires on ordinary wrapped-label, aria-labeled, hidden and
-// honeypot fields (see reviews/5-browser-issues.md), and unlabeled-control covers the
-// visible case that matters. Every kind fires more than once (repeated extractions,
-// reloads), so findings are deduped.
+// Empirically (Chromium 1255–156, headless shell vs full Chrome, probe in
+// test/browser-issues.test.js): QuirksMode, Deprecation, MixedContent issues fire in both;
+// the form GenericIssues (duplicate input ids, a <label for> pointing at a name, an empty
+// autocomplete) fire only in a full Chrome, so reporting them here would give different
+// findings on different machines. Those checks run in-page instead
+// (src/analyzer/rules/form-markup.js), where the DOM proves them in every browser. Chrome's
+// FormEmptyIdAndNameAttributesForInputError is not mirrored anywhere: it fires on ordinary
+// wrapped-label, aria-labeled, hidden and honeypot fields (see reviews/5-browser-issues.md),
+// and unlabeled-control covers the visible case that matters. Every kind fires more than
+// once (repeated extractions, reloads), so findings are deduped. A blocked mixed-content
+// resource is already reported as broken-resource by the runner, so the MixedContentIssue
+// for the same URL stays silent (skip below).
 
 // Deprecations worth reporting, with what to do instead. Anything not listed here (and any
 // deprecation without an own-origin source location) is skipped: third-party scripts are
@@ -26,8 +28,8 @@ const DEPRECATIONS = {
     'webkitRequestAnimationFrame is a long-deprecated alias Chrome is removing. Use requestAnimationFrame.',
   PrefixedStorageInfo:
     'A webkit-prefixed storage API is a long-deprecated alias Chrome is removing. Use navigator.storage.',
-  UnloadHandler:
-    'An unload event listener keeps the page out of the back/forward cache and Chrome is removing it. Use pagehide (or visibilitychange) instead.',
+  // UnloadHandler is not listed on purpose: over HTTP the headless shell reports it and a
+  // full Chrome doesn't, so the finding would depend on the browser renderlint launched.
 };
 
 const MESSAGES = {
@@ -53,8 +55,8 @@ export async function collectAudits(page, { origin } = {}) {
   client.on('Audits.issueAdded', ({ issue }) => { if (issue) issues.push(issue); });
   try { await client.send('Audits.enable'); } catch { await client.detach().catch(() => {}); return null; }
   return {
-    // skip({ rule, selector, url }): the runner already reported this (an in-page rule on
-    // the same element, or the same resource URL), so browser-issue stays silent on it.
+    // skip({ url }): the runner already reported this resource (a broken-resource finding),
+    // so browser-issue stays silent on it.
     async findings({ skip = () => false } = {}) {
       await client.send('Audits.disable').catch(() => {});
       const out = [];
@@ -63,7 +65,7 @@ export async function collectAudits(page, { origin } = {}) {
         const parsed = parseIssue(issue, origin);
         if (!parsed || seen.has(parsed.key)) continue;
         seen.add(parsed.key);
-        if (parsed.url && skip({ url: parsed.url })) continue; // already a broken-resource finding
+        if (parsed.url && skip({ url: parsed.url })) continue; // already reported as a broken resource
         // The violating node resolved (the quirks-mode document node, mapped to <html>); a
         // node id that no longer resolves (the page navigated again since the issue fired)
         // would produce a finding that points at nothing, so it is dropped.
@@ -105,9 +107,13 @@ function parseIssue(issue, origin) {
     if (!message) return null;
     // Only deprecations the page's own code triggers, pointed at the exact line (path, not
     // origin: the origin is the page's own, and a random dev port in the message is noise).
+    // Compare origins parsed (http://127.0.0.1:3000 vs :3001), not by string prefix.
     const loc = dep.sourceCodeLocation;
-    if (!loc || !loc.url || (origin && !loc.url.startsWith(origin))) return null;
-    const at = (origin ? loc.url.slice(origin.length) : loc.url) + (loc.lineNumber !== undefined ? ':' + (loc.lineNumber + 1) : '');
+    let own = false, path = loc && loc.url;
+    try { own = !!(origin && loc && loc.url && new URL(loc.url).origin === origin); } catch { own = false; }
+    if (!own) return null;
+    path = loc.url.slice(origin.length);
+    const at = path + (loc.lineNumber !== undefined ? ':' + (loc.lineNumber + 1) : '');
     return {
       key: 'd:' + dep.type + ':' + at,
       node: {},
