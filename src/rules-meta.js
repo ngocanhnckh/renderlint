@@ -351,6 +351,12 @@ export const RULES = {
     summary: 'The app uses the browser\'s own alert(), confirm() or prompt() box: a grey system dialog that blocks the page, ignores the app\'s design and can\'t be styled or translated. Found when one opens while a page is checked, and in source code (`window.confirm(…)`, `alert(…)`), which also catches the ones behind a click. The browser\'s "Leave site?" prompt from `beforeunload` is not flagged.',
     fix: 'Use the app\'s own UI: a toast or snackbar for notices ("Saved"), an inline message next to the field for validation errors, and a modal dialog component for confirmations ("Delete this project?") and for asking for a value (the <dialog> element, Radix / shadcn AlertDialog, Headless UI Dialog, Angular Material MatDialog, Vuetify v-dialog…). If one is really intended, add `// renderlint-ignore native-dialog` on the line above.',
   },
+  'browser-issue': {
+    severity: 'warn',
+    category: 'runtime',
+    summary: 'A problem Chrome itself reports in DevTools > Issues (Lighthouse\'s `inspector-issues`): form markup the autofill agent rejects (duplicate input ids, a `<label for>` or `aria-labelledby` pointing nowhere, an empty autocomplete attribute, an input with no id and no name), a page in quirks mode, a deprecated API, a heavy ad, mixed content. Collected from the CDP Audits domain during the load; the form issues fire only in a full Chrome, not the headless shell renderlint launches. Findings renderlint\'s own rules already report (aria-reference, unlabeled-control, console-error, broken-resource) are not duplicated.',
+    fix: 'Fix the markup the finding names: unique ids and a <label for> per field, a real autocomplete token, a name on every field; start the page with <!doctype html>; replace deprecated APIs.',
+  },
   'page-error': {
     severity: 'error',
     category: 'runtime',

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### What Chrome itself sees
+
+- New rule `browser-issue` (warn): the problems Chrome reports in DevTools > Issues (the CDP Audits domain; Lighthouse's `inspector-issues`), collected during the load: form markup the autofill agent rejects (duplicate input ids, a `<label for>` or `aria-labelledby` pointing nowhere, an empty `autocomplete` attribute, an input with no id and no name), a page in quirks mode, a deprecated API, a heavy ad, mixed content. One finding per issue with the violating element's selector; what renderlint's own rules already report (aria-reference for a label pointing nowhere) is not duplicated. The form issues fire only in a full Chrome, not in the headless shell renderlint launches; cookie/CORS/CSP issues (the server's or a third party's to fix) are not reported.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.

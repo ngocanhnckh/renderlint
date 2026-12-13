@@ -8,6 +8,7 @@ import { measureDropdowns, checkMenus, checkTooltips, parkPointer } from './cont
 import { checkLoadingState } from './waiting.js';
 import { uxPass, UX_PERF } from './ux.js';
 import { dialogAdvice, RULES } from './rules-meta.js';
+import { collectAudits } from './audits.js';
 import { stressJson } from './stress-data.js';
 import { authenticate, loginRedirect, LOGIN_PATH } from './auth.js';
 import { loadMockSources, answerFrom } from './mock-sources.js';
@@ -804,6 +805,8 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
   if (session && session.initScript) await context.addInitScript(session.initScript);
   const page = await context.newPage();
   const net = trackNetwork(page);
+  // browser-issue: Chrome's own findings (DevTools > Issues, CDP Audits), collected during the load.
+  const audits = config.rules['browser-issue'] !== 'off' && !state ? await collectAudits(page) : null;
   let sawData = false; // the page fetched data in the browser (fetch / XHR): the loading pass has something to look at
   page.on('request', (r) => { if (phase === 'main' && /^(fetch|xhr)$/.test(r.resourceType())) sawData = true; });
   if (ux) await context.addInitScript(UX_PERF);
@@ -960,6 +963,14 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     for (const e of res.errors) log('  analyzer error: ' + e);
     lap('analyze');
     issues.push(...res.issues);
+    // Chrome's own findings from the load. The analyzer is evaluated already, so a violating
+    // node resolves to the analyzer's selector; an overlap an in-page rule reported (aria-reference)
+    // is not reported twice.
+    if (audits) {
+      const seen = new Set(issues.map((i) => i.rule));
+      issues.push(...await audits.findings({ skip: (r) => seen.has(r) }));
+      lap('audits');
+    }
 
     // dead links: confirm there is no real click listener via CDP
     const dead = issues.filter((i) => i.needsListenerCheck);
