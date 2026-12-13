@@ -20,7 +20,7 @@ document.getElementById('refresh').onclick = () => load().then((d) => { list.inn
 const rl = document.getElementById('reload');
 rl.onclick = () => { rl.disabled = true; rl.textContent = 'Reloading…'; load().then((d) => { list.innerHTML = '<p>Reloaded ' + Date.now() + '</p>' + rows(d); }, () => { list.innerHTML = '<p role="alert">Couldn\'t reload. Try again.</p>'; }).finally(() => { rl.disabled = false; rl.textContent = 'Reload'; }); };
 document.getElementById('export').onclick = () => {};
-document.getElementById('report').onclick = () => { generateReport(); document.getElementById('report').textContent = 'Report ready'; };
+// "Generate report"'s handler lives in report.js (loaded above)
 document.getElementById('copy').onclick = (e) => { e.target.textContent = 'Copied!'; };
 // saves twice on a double click, says nothing on failure
 document.getElementById('f').onsubmit = (e) => { e.preventDefault(); fetch('/api/settings', { method: 'POST', body: new FormData(e.target) }).then((r) => { if (r.ok) document.body.insertAdjacentHTML('beforeend', '<div class="toast">Settings saved</div>'); }).catch(() => {}); };

@@ -23,8 +23,8 @@ export const SLOW_LCP_MS = 4000;   // Core Web Vitals: LCP over 4s is "poor"
 export const UX_PERF = () => {
   if (window.__rlUx) return;
   const ux = (window.__rlUx = { longtasks: [], loaf: [], events: [], lcp: 0, errors: [] });
-  // The LCP element is named like the analyzer's findings: window.RL.selector when the analyzer is
-  // loaded (at LCP time it usually isn't), else an exact copy of its stepSelector
+  // The LCP element is named like the analyzer's findings: window.__renderlint.selector when the
+  // analyzer is loaded (at LCP time it usually isn't), else an exact copy of its stepSelector
   // (src/analyzer/core.js): an id only when it isn't generated and is unique on the page, generated
   // class names filtered out, other classes kept whatever their length, steps joined with ' > '.
   const esc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/[^\w-]/g, '\\$&'));
@@ -45,7 +45,8 @@ export const UX_PERF = () => {
     return { sel, unique: false };
   };
   const selectorOf = (el) => {
-    if (window.RL && window.RL.selector) return window.RL.selector(el);
+    const rl = window.__renderlint;
+    if (rl && rl.selector) return rl.selector(el);
     if (!el || el.nodeType !== 1) return '';
     const parts = [];
     for (let n = el, depth = 0; n && n.nodeType === 1 && depth < 6; n = n.parentElement, depth++) {
@@ -196,7 +197,7 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
   const loadData = [];
   const onLoadReq = (r) => { if (/^(fetch|xhr)$/.test(r.resourceType()) && r.method() === 'GET') loadData.push({ method: 'GET', url: r.url() }); };
   page.on('request', onLoadReq);
-  let perf = null;
+  let perf = null, prof = null;
   // A CPU profile of the load. On the precise-startup path (no request routing yet) V8 can resolve
   // function names, so the ui-freeze message can name the culprit function, not just its file.
   let cdp = null, cdpOn = false;
@@ -216,9 +217,12 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       const u = window.__rlUx || {};
       return { lcp: u.lcp || 0, lcpInfo: u.lcpInfo || null, longtasks: u.longtasks || [], loaf: u.loaf || [] };
     }).catch(() => null);
-  } finally { page.off('request', onLoadReq); }
-  const prof = await takeProfile(cdp, cdpOn);
-  if (cdp) await cdp.detach().catch(() => {});
+  } finally {
+    page.off('request', onLoadReq);
+    // stop the profiler and detach even when goto/waitReady threw, or the session leaks
+    prof = await takeProfile(cdp, cdpOn);
+    if (cdp) await cdp.detach().catch(() => {});
+  }
   const pageMs = perf ? await page.evaluate(() => performance.now()).catch(() => 0) : 0;
   if (perf) {
     const lcpEl = perf.lcpInfo && perf.lcpInfo.el;
@@ -237,9 +241,10 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       }, lcpEl.selector).catch(() => null) : null;
       const shot = shotFile();
       if (shot && vrect) await viewportPng(page).then((img) => writeMarked(shot, img, [vrect])).catch(() => {});
-      issues.push({ rule: 'slow-render', severity: 'warn', selector: lcpEl ? lcpEl.selector : 'body', ...(lcpEl ? { text: lcpEl.text, rect: lcpEl.rect } : {}), ...(shot && vrect ? { screenshot: shot, ownShot: true } : {}),
+      // issue.rect / lcpElement.rect get the re-measured rect (live.js draws it); gone: no rect
+      issues.push({ rule: 'slow-render', severity: 'warn', selector: lcpEl ? lcpEl.selector : 'body', ...(lcpEl ? { text: lcpEl.text, ...(vrect ? { rect: vrect } : {}) } : {}), ...(shot && vrect ? { screenshot: shot, ownShot: true } : {}),
         message: `${what} appeared only after ${secs(perf.lcp)} (Largest Contentful Paint, on a reload from the local server). Over 4s is rated poor and users start leaving after about 3s. A development server is slower than production, so confirm it on a production build, then find what holds it back: a request waterfall (one request waiting for another), a large script bundle loaded before anything renders (split it, load routes lazily), or data fetched in the browser that the server could send with the page.`,
-        details: { lcpMs: Math.round(perf.lcp), ...(perf.lcpInfo ? { lcpElement: { ...(lcpEl ? { selector: lcpEl.selector, text: lcpEl.text, rect: lcpEl.rect } : {}), url: perf.lcpInfo.url ? relUrl(perf.lcpInfo.url, origin) : '', size: perf.lcpInfo.size } } : {}) } });
+        details: { lcpMs: Math.round(perf.lcp), ...(perf.lcpInfo ? { lcpElement: { ...(lcpEl ? { selector: lcpEl.selector, text: lcpEl.text, ...(vrect ? { rect: vrect } : {}) } : {}), url: perf.lcpInfo.url ? relUrl(perf.lcpInfo.url, origin) : '', size: perf.lcpInfo.size } } : {}) } });
     }
     const long = perf.longtasks.filter((t) => t.d >= FREEZE_MS).sort((a, b) => b.d - a.d)[0];
     if (on('ui-freeze') && long) {

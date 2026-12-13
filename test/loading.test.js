@@ -68,7 +68,7 @@ test('--ux: each kind of action is clicked and judged', async () => {
   assert.deepEqual(labels('dead-control'), ['Export CSV'], all);
   assert.deepEqual(labels('ui-freeze'), ['Generate report'], all);
   const freeze = by('ui-freeze')[0];
-  assert.match(freeze.message, /\/actions\.html ran 0\.7s of it/, all); // the inline onclick (Chromium names the listener's script, not its callees)
+  assert.match(freeze.message, /\/report\.js ran 0\.7s of it/, all); // the handler lives in the external report.js
   assert.ok(freeze.details.scripts.every((s) => s.url), JSON.stringify(freeze.details.scripts)); // URL-less (injected) scripts are dropped
   assert.deepEqual(labels('error-feedback'), ['Refresh', 'Save changes'], all);
   assert.ok(by('error-feedback').every((i) => /HTTP 500/.test(i.message)), all);

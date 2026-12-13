@@ -16,7 +16,9 @@ const norm = (t, n) => String(t || '').toLowerCase().replace(/\d+(?:[.,]\d+)*/g,
 const PAGE_LEVEL = /^(?:html|body|:root)$/;
 // Findings about the page as a whole: their element/text is incidental copy (the LCP element's
 // text is whatever the page showed), and it varies between runs, so they're keyed page-level.
-const PAGE_LEVEL_RULE = new Set(['slow-render', 'ui-freeze']);
+// ui-freeze is not one: per-action freezes are keyed on the control clicked, and collapsing them
+// to one page-level key churns baselines (order-dependent #2/#3) and lets a fixed freeze hide a new one.
+const PAGE_LEVEL_RULE = new Set(['slow-render']);
 export function findingKey(i) {
   let where, text;
   if (i.file) { where = i.file.replace(/\\/g, '/'); text = norm(i.text, 40); }
