@@ -1,13 +1,15 @@
 // The optional Lighthouse pass (--lighthouse): Lighthouse's SEO / best-practices / accessibility audits
 // run on renderlint's browser and merge into the findings as the `lighthouse` rule. Skipped when the
 // lighthouse package isn't installed (it's an optional peer dependency).
+// One real run of the fixture feeds several assertions (a run is ~10s); the missing-package,
+// redirect/auth and launch-failure paths are tested with a simulated lighthouse/browser.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
-import { normalizeLighthouse } from '../src/lighthouse.js';
+import { lighthousePass, normalizeLighthouse, samePage } from '../src/lighthouse.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, 'fixtures/lighthouse/index.html');
@@ -27,28 +29,33 @@ const run = (extra = {}) => check({
 const lh = (res) => res.issues.filter((i) => i.rule === 'lighthouse');
 const audits = (res) => Array.from(new Set(lh(res).map((i) => i.details && i.details.audit))).sort();
 
+// One real pass over the fixture (and one at desktop width, for the covered set) feeds all the
+// assertions that need real Lighthouse output.
+let mobileRes, desktopRes;
+before(async () => {
+  if (!available) return;
+  [mobileRes, desktopRes] = await Promise.all([run(), run({ viewports: [1280] })]);
+});
+
 test('lighthouse findings are merged for the defect fixture', opts, async () => {
-  const res = await run();
-  const found = audits(res);
+  const found = audits(mobileRes);
   for (const audit of ['document-title', 'meta-description', 'link-text', 'heading-order', 'is-crawlable']) {
     assert.ok(found.includes(audit), `expected a lighthouse finding for ${audit}, got: ${found.join(', ')}`);
   }
-  for (const i of lh(res)) {
+  for (const i of lh(mobileRes)) {
     assert.equal(i.severity, 'warn');
     assert.ok(i.message.length > 10, 'a readable message: ' + i.message);
     assert.ok(!i.message.includes(']('), 'markdown links are made plain: ' + i.message);
   }
-  // an audit whose items name nodes (axe-style details.items[].node) gets one finding per node, with its selector
-  const meta = lh(res).find((i) => i.details.audit === 'meta-description');
+  const meta = lh(mobileRes).find((i) => i.details.audit === 'meta-description');
   assert.ok(meta, 'a finding for meta-description');
-  const perNode = lh(res).filter((i) => i.selector);
+  const perNode = lh(mobileRes).filter((i) => i.selector);
   assert.ok(perNode.every((i) => i.details.audit !== 'link-text'), 'link-text names no nodes: one finding, no invented selector');
 });
 
 test('audits renderlint already covers better are not duplicated', opts, async () => {
-  const res = await run({ viewports: [1280] });
   for (const covered of ['color-contrast', 'tap-targets', 'target-size', 'image-alt', 'viewport', 'html-has-lang', 'font-size', 'errors-in-console']) {
-    assert.ok(!audits(res).includes(covered), `no lighthouse finding for ${covered}`);
+    assert.ok(!audits(desktopRes).includes(covered), `no lighthouse finding for ${covered}`);
   }
 });
 
@@ -60,11 +67,87 @@ test('without the flag nothing changes', opts, async () => {
   assert.deepEqual(lh(res), []);
 });
 
-test('rules.lighthouse configures the severity (and off silences the pass)', opts, async () => {
+test('rules.lighthouse configures the severity (and off skips the pass)', opts, async () => {
   const asError = await run({ rules: { lighthouse: 'error' } });
   assert.ok(lh(asError).length > 0 && lh(asError).every((i) => i.severity === 'error'));
   const off = await run({ rules: { lighthouse: 'off' } });
   assert.deepEqual(lh(off), []);
+});
+
+// The tests below use a simulated lighthouse/browser: no real pass, so they run even when the
+// lighthouse package isn't installed.
+
+const fakeBrowser = { port: 1, close: async () => { fakeBrowser.closed = true; } };
+
+test('a missing lighthouse package logs one line and skips the pass', async () => {
+  const lines = [];
+  const r = await lighthousePass({
+    urls: ['http://localhost:1/'], config: { lighthouse: true },
+    log: (m) => lines.push(m), _import: () => Promise.reject(new Error("Cannot find package 'lighthouse'")),
+  });
+  assert.equal(r.missing, true);
+  assert.deepEqual(r.findings, []);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /npm i -D lighthouse/);
+});
+
+test('a page that redirects elsewhere (a sign-in guard) is skipped, not reported', async () => {
+  const lines = [];
+  const asked = 'http://app.test/dashboard';
+  const fakeLh = async () => ({
+    lhr: {
+      finalDisplayedUrl: 'http://app.test/login',
+      audits: {
+        'document-title': { score: 0, title: 'Document does not have a title', description: 'No title.' },
+      },
+    },
+  });
+  const r = await lighthousePass({
+    urls: [asked], config: { lighthouse: true }, log: (m) => lines.push(m),
+    _import: async () => ({ default: fakeLh }), _browser: fakeBrowser,
+  });
+  assert.deepEqual(r.findings, []);
+  assert.ok(lines.some((m) => /skipped.*landed on http:\/\/app\.test\/login/.test(m)), 'the skip is logged: ' + lines.join('\n'));
+  assert.ok(fakeBrowser.closed, 'the browser is always closed');
+});
+
+test('an audit on the page asked for becomes a finding', async () => {
+  const fakeLh = async () => ({
+    lhr: {
+      finalDisplayedUrl: 'http://app.test/dashboard',
+      audits: {
+        'document-title': { score: 0, title: 'Document does not have a title', description: 'No [title](https://web.dev/document-title/) tag.' },
+      },
+    },
+  });
+  const r = await lighthousePass({
+    urls: ['http://app.test/dashboard'], config: { lighthouse: true }, log: () => {},
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  assert.equal(r.findings.length, 1);
+  assert.equal(r.findings[0].rule, 'lighthouse');
+  assert.equal(r.findings[0].details.audit, 'document-title');
+  assert.match(r.findings[0].message, /title \(https:\/\/web\.dev\/document-title\/\)/, 'inline links keep their URL: ' + r.findings[0].message);
+});
+
+test('lhr.runtimeError is logged, not reported as 0 findings', async () => {
+  const lines = [];
+  const fakeLh = async () => ({ lhr: { finalDisplayedUrl: 'http://app.test/', runtimeError: { code: 'CHROME_INTERSTITIAL_ERROR', message: 'Chrome error page.' }, audits: {} } });
+  await lighthousePass({
+    urls: ['http://app.test/'], config: { lighthouse: true }, log: (m) => lines.push(m),
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  assert.ok(lines.some((m) => /runtime error: CHROME_INTERSTITIAL_ERROR/.test(m)), 'the runtime error is logged: ' + lines.join('\n'));
+});
+
+test('samePage: what counts as the page asked for', () => {
+  assert.ok(samePage('http://a.test/x/', 'http://a.test/x'), 'trailing slash');
+  assert.ok(samePage('http://a.test/x', 'http://www.a.test/x'), 'www');
+  assert.ok(samePage('http://a.test/x', 'https://a.test/x'), 'http→https');
+  assert.ok(samePage('http://a.test/x', 'http://a.test/x#section'), 'a fragment');
+  assert.ok(!samePage('http://a.test/dashboard', 'http://a.test/login'), 'a redirect');
+  assert.ok(!samePage('http://a.test/app', 'http://a.test/app#/login'), 'a client-side guard (hash router)');
+  assert.ok(!samePage('http://a.test/x', 'http://cdn.test/x'), 'another host');
 });
 
 test('config normalization: true, false, objects, junk', () => {

@@ -220,11 +220,16 @@ export async function check(options = {}) {
     const abs = (p) => (/^https?:/.test(p) ? p : root + (p.startsWith('/') ? p : '/' + p));
     const runConfig0 = config.roles ? { ...config, roles: Object.fromEntries(Object.entries(config.roles).map(([n, r]) => [n, { ...r, pages: r.pages.map(abs) }])) } : config;
     const runConfig = staticFiles ? { ...runConfig0, staticBuild: true } : runConfig0; // a build renderlint serves itself: not a dev server
-    const { issues: raw, pages, roleCoverage } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
+    const { issues: raw, pages, roleCoverage, session } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
     // The optional Lighthouse pass: SEO / best-practices / accessibility audits on the checked pages,
     // merged into the report as `lighthouse` findings (its own rule, a warning by default).
-    if (config.lighthouse) {
-      const { findings } = await lighthousePass({ urls, config: { ...runConfig, browser }, log });
+    // Skipped when the rule is off; the pages checked (entry pages + what the crawl found), minus any
+    // that errored. The signed-in session (cookies) is applied to the pass's own browser profile;
+    // its request mocks are renderlint's (routing) and don't reach it — a page a mock answers
+    // differently there is caught by the redirect check below and skipped.
+    if (config.lighthouse && config.rules.lighthouse !== 'off') {
+      const lhUrls = Array.from(new Set(pages.filter((p) => !p.quick && !(p.status && p.status.error)).map((p) => p.url)));
+      const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser, session }, log });
       const firstVp = config.viewports[0];
       for (const { pageUrl, ...issue } of findings) raw.push({ ...issue, page: pathLabel(pageUrl), viewport: firstVp.width, scheme: 'light' });
     }

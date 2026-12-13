@@ -384,7 +384,7 @@ export const RULES = {
   lighthouse: {
     severity: 'warn',
     category: 'accessibility',
-    summary: 'A Lighthouse audit failed in the optional Lighthouse pass (`--lighthouse`, `npm i -D lighthouse`): SEO, best-practices and accessibility checks renderlint doesn\'t run itself (document title, meta description, link text, heading order, ARIA…). Audits renderlint already covers better (contrast, tap targets, alt text, console errors…) are left out. Each finding names its audit in `details.audit`.',
+    summary: 'A Lighthouse audit failed in the optional Lighthouse pass (`--lighthouse`, `npm i -D lighthouse`): SEO, best-practices and accessibility checks renderlint doesn\'t run itself (document title, meta description, link text, heading order, ARIA…). Audits renderlint already covers better (contrast, tap targets, alt text, console errors…) and dev-server misfires are left out. Each finding names its audit in `details.audit`.',
     fix: 'Fix what the audit\'s message describes; the "learn more" link in it goes to Lighthouse\'s own explanation. An audit that fires wrongly for the app can be skipped in the config: `lighthouse: { skipAudits: ["is-crawlable"] }`.',
   },
 };

@@ -271,6 +271,7 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
   // Roles: every page is checked as each role (its own session and mocks), all roles at once. Without "roles", one unnamed role.
   const multi = !!(config.roles && Object.keys(config.roles).length);
   const roles = multi ? Object.entries(config.roles).map(([name, r]) => ({ name, auth: r.auth, mock: r.mock, pages: r.pages || [], deny: r.deny || [] })) : [{ name: null, auth: config.auth, mock: null, pages: [], deny: [] }];
+  let firstSession = null; // the first role's signed-in session, for the Lighthouse pass
   // Signed in: tell the pages the app didn't show (a guard's redirect, 401/403, "Access denied") from checked ones.
   const detect = (multi || !!config.auth || !!given) && !replay && config.rules['page-not-shown'] !== 'off';
   // The route table read from the app's router at runtime: when its source named no routes.
@@ -325,6 +326,7 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
       const mock = rconfig.mock || {};
       session = await authenticate(browser, urls[0], rconfig, { log: r.name ? (m) => log(`[${r.name}] ${m}`) : log, routePage: Object.keys(mock).length || sources.length ? (p) => p.route('**/*', (rt) => handleRoute(rt, { mock, sources, stressData: false })) : null });
     }
+    if (session && !firstSession) firstSession = session;
     const roleLabel = r.name ? ` [role: ${r.name}]` : '';
     const own = new Set(r.pages.map((p) => normalizeUrl(new URL(p, urls[0]).href))); // pages this role must be able to see
     const queue = [];
@@ -600,7 +602,7 @@ export async function runChecks(browser, { urls, config, log = () => {}, session
     }
     roleCoverage.pages = list.map((o) => ({ route: o.route, url: o.url, source: o.source, roles: Object.fromEntries(Object.entries(o.roles).map(([r, why]) => [r || 'default', why === null ? 'checked' : why.kind === 'unstable' ? 'differs by viewport' : o.expected && o.expected[r] ? 'denied (expected)' : (why.kind === 'login' ? 'sent to ' + why.to : why.kind === 'redirect' ? '→ ' + why.to : why.text) + (o.reported && o.reported[r] ? '' : why.kind === 'redirect' ? ' (ordinary redirect)' : ' (not a finding)')])) }));
   }
-  return { issues: allIssues, pages, roleCoverage };
+  return { issues: allIssues, pages, roleCoverage, session: firstSession };
 }
 
 // The JSON a mock serves (for dynamic route parameters), or undefined.
