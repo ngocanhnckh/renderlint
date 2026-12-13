@@ -46,7 +46,7 @@ Options
   --concurrency <n>      browser contexts (page × viewport × color scheme) checked at once
   --dedupe template|off  share checks between pages that render alike (default: identical renderings only)
   --fail-on error|warn|never
-  --format pretty|json|md|github
+  --format pretty|json|md|github|html
   --no-screenshots       skip annotated screenshots
   --no-scan              skip the static source scan
   --out <dir>            where to write reports and screenshots (default .renderlint)
@@ -119,7 +119,7 @@ export async function main(argv) {
   const format = values.json ? 'json' : values.format || 'pretty';
   const quiet = values.quiet || format !== 'pretty';
   const log = quiet ? () => {} : (m) => process.stderr.write('\x1b[2m' + m + '\x1b[0m\n');
-  const { check, formatPretty, formatMarkdown, formatGithub } = await import('./index.js');
+  const { check, formatPretty, formatMarkdown, formatGithub, formatHtml } = await import('./index.js');
   let result;
   try {
     result = await check({ writeBaseline: cmd === 'baseline', targets: cmd === 'storybook' ? [] : positionals, storybook: cmd === 'storybook' ? { target: positionals[0], globals: values.globals, stories: values.stories ? values.stories.split(',') : undefined } : undefined, config, configFile: values.config, scan: values['no-scan'] ? false : undefined, log: values.verbose || !quiet ? log : () => {} });
@@ -141,6 +141,7 @@ export async function main(argv) {
   if (format === 'json') process.stdout.write(JSON.stringify({ ok: result.ok, stats: result.stats, issues: result.issues }, null, 2) + '\n');
   else if (format === 'md') process.stdout.write(formatMarkdown(result) + '\n');
   else if (format === 'github') process.stdout.write(formatGithub(result) + '\n');
+  else if (format === 'html') process.stdout.write(formatHtml(result) + '\n');
   else process.stdout.write('\n' + formatPretty(result, { maxPerRule: values['max-per-rule'] ? +values['max-per-rule'] : 12 }) + '\n');
   return result.ok ? 0 : 1;
 }

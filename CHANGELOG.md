@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### HTML report
+
+- Every run writes `.renderlint/report.html` next to `report.json`: a single self-contained, Lighthouse-style report you can open from CI artifacts. No external requests (inline CSS, a small inline script), works offline, light and dark via `prefers-color-scheme`, with a summary (pages, errors/warnings per rule), filters by severity, rule and page, and each finding with its rule, severity, message, selector, source, viewports, fix and screenshot marker. Screenshots are referenced relatively by default; the programmatic `formatHtml(result, { embedScreenshots: true })` inlines them as data: URIs. `--format html` prints it to stdout. All page-derived strings are escaped and the file ships a Content-Security-Policy meta; the report passes renderlint itself.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.

@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig, normalize } from '../config.js';
-import { mergeIssues, formatPretty, formatMarkdown } from '../report.js';
+import { mergeIssues, formatPretty, formatMarkdown, formatHtml } from '../report.js';
 import { runDir } from './playwright.js';
 
 export default class RenderlintReporter {
@@ -72,6 +72,7 @@ export default class RenderlintReporter {
     mkdirSync(config.outputDir, { recursive: true });
     writeFileSync(join(config.outputDir, 'report.json'), JSON.stringify({ ok, stats, pages, notes, issues }, null, 2));
     writeFileSync(join(config.outputDir, 'report.md'), formatMarkdown(result));
+    writeFileSync(join(config.outputDir, 'report.html'), formatHtml(result));
     const live = pages.filter((p) => p.mode === 'in place').length;
     const out = ['', `renderlint: ${live} state(s) checked in place at the end of tests, ${pages.length - live} visited page(s) replayed`];
     for (const n of notes) out.push('  ' + n);
