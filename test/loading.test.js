@@ -94,6 +94,38 @@ test('a shift with nothing left to explain it reports the cause as unknown', asy
   assert.equal(shift.details.cause, null);
 });
 
+// False-cause probes from review: an update somewhere else on the page must never be named.
+for (const [file, wrong] of [['shift-sidebar.html', /#side/], ['shift-toast.html', /#toast/], ['shift-sidegrow.html', /#badge/]]) {
+  test(`an unrelated update (${wrong} in ${file}) is not named as the cause`, async () => {
+    const res = await run(file);
+    const shifts = found(res).filter((i) => i.rule === 'layout-shift');
+    assert.equal(shifts.length, 1, dump(res));
+    const shift = shifts[0];
+    assert.match(shift.message, /could not be determined/, dump(res));
+    assert.equal(shift.details.cause, null);
+    assert.doesNotMatch(shift.message, wrong);
+  });
+}
+
+test('a CSS height with a fraction is not blamed as unsized media', async () => {
+  const res = await run('shift-cssfrac.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /#cover/);
+  assert.doesNotMatch(shift.message, /without width\/height/);
+  assert.equal(shift.details.cause.unsized, undefined);
+});
+
+test('an unsized image whose rendered height is an integer is still named', async () => {
+  const res = await run('shift-unsized-int.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#story/);
+  assert.match(shift.message, /#cover/);
+  assert.match(shift.message, /img without width\/height/);
+  assert.ok(shift.details.cause.unsized);
+});
+
 test('loading: false skips the pass', async () => {
   const res = await run('blank.html', { loading: false });
   assert.deepEqual(found(res), []);

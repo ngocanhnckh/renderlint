@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><link rel="stylesheet" href="_style.css"></head><body><div style="display:flex;gap:8px;align-items:flex-start"><aside style="width:100px"><div id="badge" style="height:5px"></div></aside><main style="flex:1"><h1>Orders</h1><div class="card" id="list"><table><tbody><tr><td>#1</td><td>Ada Byrne</td></tr><tr><td>#2</td><td>Kenji Mori</td></tr><tr><td>#3</td><td>Lena Fox</td></tr><tr><td>#4</td><td>Omar Haddad</td></tr></tbody></table></div><div class="card"><p>Need help? Contact support.</p></div></main></div>
+<script>
+// A sidebar badge grows 25px in its own column while a 360px banner flashes and removes itself.
+// The badge neither sits in the moved column nor covers the shift distance, so the cause must be
+// reported as unknown, not blamed on it.
+fetch('orders.json').then(r=>r.json()).then(()=>{document.getElementById('badge').style.height='30px';const b=document.createElement('div');b.className='card';b.style.height='360px';b.textContent='Flash';document.querySelector('main').insertBefore(b,document.getElementById('list'));setTimeout(()=>b.remove(),30);});</script></body></html>

@@ -249,9 +249,10 @@ const LAYOUT_SHIFT = (action) => {
       state.observer.observe({ type: 'layout-shift', buffered: true });
       if (document.fonts && document.fonts.status !== 'loaded') {
         document.fonts.ready.then(() => {
-          // when the fonts loading at start finished, and their families, so a shift in that moment can be blamed on the swap
+          // when the fonts loading at start finished, and the families that actually loaded (skip
+          // faces that failed or never started), so a shift in that moment can be blamed on the swap
           state.fontLoadedAt = performance.now();
-          state.fontFaces = [...document.fonts].map((f) => (f.family || '').replace(/^["']|["']$/g, '').toLowerCase()).filter(Boolean);
+          state.fontFaces = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => (f.family || '').replace(/^["']|["']$/g, '').toLowerCase()).filter(Boolean);
         });
       }
     } catch (e) { window.__rlLayoutShift = null; }
@@ -289,13 +290,32 @@ const LAYOUT_SHIFT = (action) => {
     }
     const windowStart = windowEntries.length ? windowEntries[0].startTime : 0;
     const windowEnd = windowEntries.length ? windowEntries[windowEntries.length - 1].startTime : 0;
-    // An <img>/<video>/<iframe> whose height comes from the intrinsic size, not CSS: no width/height
-    // attributes and no CSS height or aspect-ratio. An image sized by CSS doesn't jump when it loads.
+    // An <img>/<video>/<iframe> whose height comes from the intrinsic size, not CSS. Width/height
+    // attributes or an aspect-ratio mean the space is reserved, and so does a specified CSS height.
+    // A rendered element's computed height is always in px, so the specified value is read from a
+    // display:none clone, where it stays as given ('auto' vs '300px'; display:none keeps every
+    // CSS rule but inheritance, and inheritable properties never size a replaced element's box).
     const unsizedMedia = (media) => {
-      if (!media) return false;
+      if (!media || media.hasAttribute('width') || media.hasAttribute('height')) return false;
       const style = getComputedStyle(media);
-      return !media.hasAttribute('width') && !media.hasAttribute('height') && (!style.aspectRatio || style.aspectRatio === 'auto') && (style.height === 'auto' || media.clientHeight > parseFloat(style.height));
+      if (style.aspectRatio && style.aspectRatio !== 'auto') return false;
+      const clone = media.cloneNode();
+      clone.style.display = 'none';
+      (media.parentElement || document.body).appendChild(clone);
+      let height = 'auto';
+      try { height = getComputedStyle(clone).height; } catch (e) { /* treated as auto */ }
+      clone.remove();
+      return height === 'auto';
     };
+    // Not part of the flow above the moved content: out-of-flow boxes (a fixed toast, an absolute
+    // overlay, a sticky bar) cannot push anything down, so they are never the cause.
+    const outOfFlow = (el) => /^(fixed|absolute|sticky)$/.test(getComputedStyle(el).position);
+    const hOverlap = (x1, w1, x2, w2) => Math.min(x1 + w1, x2 + w2) - Math.max(x1, x2);
+    // in document coords: a candidate can only push the target down if it sits in the same column
+    const columnOverlap = (box, target) => hOverlap(box.x, box.w, target.x, target.w) >= Math.min(box.w, target.w) * 0.5;
+    // and its own growth must cover a real share of the distance the target moved, otherwise the
+    // shift is mostly unexplained by it (a sidebar badge growing 25px did not move content 360px)
+    const share = (growth, target) => growth >= Math.min(target.distance * 0.5, ((target.to && target.to.h) || Infinity) * 2) || growth >= target.distance;
     // LayoutShift rects are clipped viewport coords; add the scroll so from/to are document coords like every other finding's rect.
     const scroll = state.scroll || 0;
     const rect = (r) => r && { x: Math.round(r.x), y: Math.round(r.y + scroll), w: Math.round(r.width !== undefined ? r.width : r.w), h: Math.round(r.height !== undefined ? r.height : r.h) };
@@ -318,8 +338,9 @@ const LAYOUT_SHIFT = (action) => {
           if (!el.isConnected || el === target.node || el.contains(target.node)) continue;
           const now = el.getBoundingClientRect();
           const grew = now.height - was.h;
-          // It must have grown from above the old target; this deliberately excludes unrelated updates.
-          if (grew > 1 && was.y + was.h <= beforeTarget.y + 1 && now.y <= beforeTarget.y + 1) candidates.push({ el, was, now, grew });
+          // It must have grown from above the old target, in the same column and in flow: this
+          // deliberately excludes unrelated updates (a sidebar filling up, a fixed toast).
+          if (grew > 1 && was.y + was.h <= beforeTarget.y + 1 && now.y + scroll <= beforeTarget.y + 1 && columnOverlap({ x: now.x, w: now.width }, beforeTarget) && share(grew, target) && !outOfFlow(el)) candidates.push({ el, was, now, grew });
         }
         candidates.sort((a, b) => b.grew - a.grew);
         const c = candidates[0];
@@ -332,11 +353,13 @@ const LAYOUT_SHIFT = (action) => {
           let unsized = false;
           if (media) {
             const mw = state.before.get(media);
-            const isNew = !mw;
             const mr = media.getBoundingClientRect();
+            // Its own box must be most of the container's growth: a new but tiny icon inside a big
+            // inserted card is not what grew it, and neither is a CSS-sized logo.
             const mediaGrew = mw ? mr.height - mw.h : mr.height;
-            if ((isNew || mediaGrew >= c.grew * 0.5) && unsizedMedia(media)) unsized = true;
+            if (mediaGrew >= c.grew * 0.5 && unsizedMedia(media)) unsized = true;
           }
+          // `was` is already in document coords; `now` is a viewport rect that needs the scroll.
           cause = { selector: d.selector, from: rect(c.was), to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
         } else {
           // Nothing that was there at start grew above the target; look for content inserted above it since
@@ -345,7 +368,8 @@ const LAYOUT_SHIFT = (action) => {
           for (const el of document.body.querySelectorAll('*')) {
             if (state.before.has(el) || el === target.node || el.contains(target.node)) continue;
             const r = el.getBoundingClientRect();
-            if (r.height <= 1 || r.y >= beforeTarget.y) continue;
+            if (r.height <= 1 || r.y + scroll >= beforeTarget.y || outOfFlow(el)) continue;
+            if (!columnOverlap({ x: r.x, w: r.width }, beforeTarget) || !share(r.height, target)) continue;
             if (inserted.some((o) => o.contains(el))) continue;
             inserted = inserted.filter((o) => !el.contains(o));
             inserted.push(el);
@@ -364,8 +388,10 @@ const LAYOUT_SHIFT = (action) => {
       // Blame a web-font swap only when the fonts finished within or just before the worst window (the
       // shift itself can be the swap), and, when a family is known, the moved element uses it.
       const near = state.fontLoadedAt >= windowStart - 300 && state.fontLoadedAt <= windowEnd + 100;
-      const movedFont = target && target.node.isConnected ? (getComputedStyle(target.node).fontFamily || '').toLowerCase() : '';
-      const family = state.fontFaces.find((f) => f && movedFont.includes(f));
+      // exact family match: the computed list 'Inter, sans-serif' must name the loaded face itself,
+      // not a different family that starts the same ('Interstate' is not 'Inter')
+      const families = target && target.node.isConnected ? (getComputedStyle(target.node).fontFamily || '').toLowerCase().split(',').map((f) => f.trim().replace(/^["']|["']$/g, '')) : [];
+      const family = state.fontFaces.find((f) => f && families.includes(f));
       if (near && (!target || !state.fontFaces.length || family)) cause = { font: true, ...(family ? { family } : {}) };
     }
     return { shifted, cause };
