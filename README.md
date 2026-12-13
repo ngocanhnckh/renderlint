@@ -250,6 +250,8 @@ renderlint doesn't replace your other tools. It covers the gap between "the code
 
 Visual regression testing is still the right tool for catching unintended *changes* to a design you've approved. renderlint catches defects in a page nobody has approved yet, which is what an agent produces every time.
 
+If you want axe/Lighthouse's DOM checks in the same report, `--lighthouse` runs Lighthouse's SEO, best-practices and accessibility audits on renderlint's browser and merges what they find as `lighthouse` findings (`npm i -D lighthouse`, an optional peer dependency). Audits renderlint already covers better — contrast, tap targets, alt text — are not duplicated, and performance is left out because dev-server timings mislead. See `lighthouse` in [docs/configuration.md](docs/configuration.md).
+
 ## Does it work?
 
 We ran 22 headless Claude Code sessions (Opus and Haiku), each building a typical frontend (landing pages, dashboards, a kanban board, a weather app, an SVG org chart, analytics charts) in HTML, React, Next.js, Vue and Svelte. Half of them also got the one-line setup prompt above.

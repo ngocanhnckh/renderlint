@@ -7,6 +7,7 @@ import { loadConfig, normalize, DEFAULTS } from './config.js';
 import { launchBrowser, reachApp } from './browser.js';
 import { serveStatic, startAndWait, waitForUrl, probe } from './server.js';
 import { runChecks, pruneScreens } from './runner.js';
+import { lighthousePass } from './lighthouse.js';
 import { trackProgress, readBaseline, baselinePath, applyBaseline, relPath } from './baseline.js';
 import { mergeIssues, formatPretty, formatMarkdown, formatGithub } from './report.js';
 import { scanSources } from './scan.js';
@@ -220,6 +221,13 @@ export async function check(options = {}) {
     const runConfig0 = config.roles ? { ...config, roles: Object.fromEntries(Object.entries(config.roles).map(([n, r]) => [n, { ...r, pages: r.pages.map(abs) }])) } : config;
     const runConfig = staticFiles ? { ...runConfig0, staticBuild: true } : runConfig0; // a build renderlint serves itself: not a dev server
     const { issues: raw, pages, roleCoverage } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
+    // The optional Lighthouse pass: SEO / best-practices / accessibility audits on the checked pages,
+    // merged into the report as `lighthouse` findings (its own rule, a warning by default).
+    if (config.lighthouse) {
+      const { findings } = await lighthousePass({ urls, config: { ...runConfig, browser }, log });
+      const firstVp = config.viewports[0];
+      for (const { pageUrl, ...issue } of findings) raw.push({ ...issue, page: pathLabel(pageUrl), viewport: firstVp.width, scheme: 'light' });
+    }
     let scanned = [];
     const doScan = options.scan !== undefined ? options.scan : config.scan && !options.storybook && !targets.some((t) => /^https?:/.test(t));
     if (doScan) { const wp = detectWordPress(cwd); scanned = scanSources({ cwd, dirs: config.scanDirs, rules: config.rules, wordpress: !!wp && wp.kind !== 'site' }); }
@@ -267,3 +275,6 @@ export async function check(options = {}) {
 }
 
 function stripUndefined(o) { return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)); }
+
+// The page label a Lighthouse finding without a node belongs under ("/pricing", or the full URL when external).
+function pathLabel(url) { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } }

@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RULES } from './rules-meta.js';
 import { normalizeAuth, forgeJwt } from './auth.js';
+import { normalizeLighthouse } from './lighthouse.js';
 
 
 // Half the CPU cores, 3 to 4 (each extra one finishes sooner but holds about 180 MB more at once; the CPU
@@ -65,6 +66,7 @@ export const DEFAULTS = {
   menus: true,             // open each menu / dropdown trigger on the page and check that what opens can be seen (popup-obscured)
   loading: true,           // reload each page with its data requests held (a slow network) and check it shows a loading state (loading-state)
   ux: false,               // the UX pass (--ux): click every kind of button, tab, link and form on each page and check how it responds; or { maxActions, mutations: 'mock' | 'allow' }
+  lighthouse: false,       // the Lighthouse pass (--lighthouse): merge Lighthouse's SEO / best-practices / accessibility audits; needs npm i -D lighthouse; or { categories, onlyAudits, skipAudits }
   cdp: null,               // "http://host:9222": use a running Chromium over CDP instead of launching one (also RENDERLINT_CDP)
   timeout: 30000,
   serverTimeout: 120000,
@@ -178,6 +180,7 @@ export function normalize(c, cwd = process.cwd()) {
   if (out.dedupe === 'false' || out.dedupe === 'off') out.dedupe = false;
   if (![true, false, 'template'].includes(out.dedupe)) throw new Error(`renderlint: "dedupe" must be true, false or "template" (got ${JSON.stringify(c.dedupe)})`);
   if (!['error', 'warn', 'never'].includes(out.failOn)) throw new Error(`renderlint: "failOn" must be error | warn | never`);
+  out.lighthouse = normalizeLighthouse(c.lighthouse);
   return out;
 }
 

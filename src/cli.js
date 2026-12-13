@@ -42,6 +42,8 @@ Options
   --no-loading           don't reload pages with their API requests held to check loading states
   --ux                   deep UX pass: click every kind of button, tab, link and form (test data) on each page and
                          check how it responds: feedback, freezes over 500ms, failed requests, double submits
+  --lighthouse           also run Lighthouse's SEO, best-practices and accessibility audits and merge them into the
+                         report (needs npm i -D lighthouse; performance is left out: dev-server numbers mislead)
   --cdp <url>            use a running Chromium over CDP (http://host:9222) instead of launching one; or RENDERLINT_CDP
   --concurrency <n>      browser contexts (page × viewport × color scheme) checked at once
   --dedupe template|off  share checks between pages that render alike (default: identical renderings only)
@@ -87,7 +89,7 @@ export async function main(argv) {
       verbose: { type: 'boolean' }, 'max-per-rule': { type: 'string' }, out: { type: 'string' },
       globals: { type: 'string', multiple: true }, stories: { type: 'string' },
       sweep: { type: 'string' }, 'no-sweep': { type: 'boolean' }, 'no-stress-data': { type: 'boolean' }, concurrency: { type: 'string' }, dedupe: { type: 'string' }, cdp: { type: 'string' }, 'no-loading': { type: 'boolean' }, ux: { type: 'boolean' },
-      'no-routes': { type: 'boolean' }, 'no-baseline': { type: 'boolean' }, 'per-route': { type: 'string' }, 'min-coverage': { type: 'string' }, 'coverage-baseline': { type: 'string' },
+      'no-routes': { type: 'boolean' }, 'no-baseline': { type: 'boolean' }, 'per-route': { type: 'string' }, 'min-coverage': { type: 'string' }, 'coverage-baseline': { type: 'string' }, lighthouse: { type: 'boolean' },
   };
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, strict: false, options });
   const unknown = Object.keys(values).filter((k) => !(k in options));
@@ -111,7 +113,7 @@ export async function main(argv) {
     failOn: values['fail-on'], screenshots: values['no-screenshots'] ? false : undefined, outputDir: values.out,
     sweep: values['no-sweep'] ? false : values.sweep, stressData: values['no-stress-data'] ? false : undefined,
     concurrency: values.concurrency ? +values.concurrency : undefined, dedupe: values.dedupe, cdp: values.cdp,
-    loading: values['no-loading'] ? false : undefined, ux: values.ux ? true : undefined,
+    loading: values['no-loading'] ? false : undefined, ux: values.ux ? true : undefined, lighthouse: values.lighthouse ? true : undefined,
     routes: values['no-routes'] ? false : undefined,
     baseline: values['no-baseline'] ? false : undefined,
     ...(values['per-route'] || values['min-coverage'] || values['coverage-baseline'] ? { coverage: { perRoute: values['per-route'] ? +values['per-route'] : undefined, min: values['min-coverage'] ? +values['min-coverage'] : undefined, baseline: values['coverage-baseline'] } } : {}),

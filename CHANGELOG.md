@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Lighthouse in the same report
+
+- New optional pass `--lighthouse` (config `lighthouse`): runs [Lighthouse](https://github.com/GoogleChrome/lighthouse)'s SEO, best-practices and accessibility audits on each checked page, on renderlint's own browser, and merges what they find as findings of the new `lighthouse` rule (warn by default, `rules.lighthouse` to change; `details.audit` names the audit). The `lighthouse` package is an optional peer dependency: `npm i -D lighthouse`; without it the pass prints one line and the run goes on without it. Performance audits are off by default (dev-server timings mislead; opt in with `categories`), `onlyAudits`/`skipAudits` limit the audits, and audits renderlint already covers better (contrast, tap targets, alt text, viewport, `lang`, font size, console errors) are never duplicated. One run per page at the first viewport, about 10–20 s.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.
