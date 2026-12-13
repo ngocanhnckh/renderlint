@@ -96,6 +96,21 @@ test('--ux: main content behind a 4.5s request is slow-render; a mock can delay 
   assert.deepEqual(found(res).filter((i) => i.rule === 'loading-state'), [], dump(res)); // it shows a skeleton
 });
 
+test('--ux: a script that freezes the load: ui-freeze names the file and function', async () => {
+  const res = await run('freeze-script.html', { ux: true });
+  const f = found(res).filter((i) => i.rule === 'ui-freeze');
+  assert.equal(f.length, 1, dump(res));
+  assert.match(f[0].message, /freeze-lib\.js/);
+  assert.match(f[0].message, /buildSearchIndex/);
+});
+
+test('--ux: main content behind a slow request: slow-render names the LCP element', async () => {
+  const res = await run('slow-hero.html', { ux: true, mock: { '**/slow.json': { json: { summary: 'This month you processed 1,204 orders from 312 customers, with revenue up 12% on last month. Refunds stayed under 2% and the average order value rose to $40.04. Your top region was the Pacific Northwest.' }, delay: 4500 } } });
+  const slow = found(res).filter((i) => i.rule === 'slow-render');
+  assert.equal(slow.length, 1, dump(res));
+  assert.match(slow[0].selector, /summary/);
+});
+
 test('test data for forms', () => {
   assert.equal(testValue({ type: 'email', name: 'x', label: '', autocomplete: '' }), 'test.user@example.com');
   assert.equal(testValue({ type: 'text', name: 'phone', label: '', autocomplete: '' }), '+15550100100');
