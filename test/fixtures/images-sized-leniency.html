@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Probe-leniency patterns (not asserted clean)</title>
+<style>img{max-width:100%;height:auto}body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:900px}
+.w-full{width:100%}@media (min-width:640px){.sm\:h-40{height:10rem}.sm\:object-cover{object-fit:cover}}</style></head><body>
+<h1>Patterns the layout probe honestly reports as height-follows-media</h1>
+<!-- Kept for coverage and documentation: the contain-intrinsic-size probe evaluates the CURRENT computed style exactly,
+     so viewport-conditional sizing, load-time attribute ratios, scalable SVGs and to-be-swapped placeholders probe "unsized".
+     They are not asserted clean here (and must NOT go in fixtures/clean/), but they are accepted trade-offs of trusting the engine. -->
+<!-- lone height attribute: reserves only once the file's intrinsic ratio is known (the layout probe is honest about that), so it is not asserted clean -->
+<header><img id="logoattrh" height="40" src="clean/logo-900x300.png" alt="logo2" style="width:auto"></header>
+<!-- SVG without a reserved box: it scales losslessly but its height still tracks the file (probe-unsized), so it is not asserted clean -->
+<img id="svgunsized" src="clean/cover.svg" alt="j" style="width:100%">
+<!-- Tailwind sm: breakpoints: sized only at >=640px viewports, genuinely unsized at 375px — the probe is viewport-exact, so this is not asserted clean -->
+<img id="tailwind" class="w-full sm:h-40 sm:object-cover" src="clean/team-1600x1200.png" alt="s">
+<!-- lone height attribute (see logoattrh) -->
+<img id="heightattronly" height="200" src="clean/hero-2400x1600.png" alt="u" style="width:100%;height:auto">
+<!-- LQIP data: placeholder swapped by a lazy loader: the probe honestly sees it as unsized, so it is not asserted clean -->
+<img id="lqipabs" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAIAAABr+ngCAAAAF0lEQVR4nGPIy2siGzGMah7VPKqZypoBFZKaOLg3DiwAAAAASUVORK5CYII=" alt="" style="width:100%" class="lazyload" data-src="clean/team-1600x1200.png">
+<!-- @layer sizing loses to the UNLAYERED img{max-width:100%;height:auto} reset (unlayered declarations beat
+     layered ones in the cascade), so this is genuinely unsized: the engine, not renderlint, says so. -->
+<style>@layer comps{.lay img{height:200px;width:auto}}</style>
+<div class="lay"><img id="fp_layer" src="clean/photo-400x300.png" alt="g"></div>
+<!-- width:100% on a grid item opts out of the grid's stretch sizing, so its height comes
+     from its intrinsic ratio: genuinely media-dependent (a natural img in the same grid
+     stretches to the track and probes "sized"). Same through a display:contents wrapper. -->
+<style>.g2{display:grid;grid-template-rows:220px;grid-template-columns:300px;height:220px}</style>
+<div class="g2"><div style="display:contents"><img id="fp_dcontents" src="clean/photo-400x300.png" alt="d" style="width:100%"></div></div>
+<div class="g2"><img id="cmp_grid_nodc" src="clean/photo-400x300.png" alt="d2" style="width:100%"></div>
+<!-- Unsized video poster: the spec REQUIRES unsized-image to fire here (the poster's height
+     comes from its intrinsic size). Kept as a documented defect expectation, not a clean fixture. -->
+<video id="videoposter" poster="clean/photo-800x600.png" controls style="width:100%"></video>
+</body></html>

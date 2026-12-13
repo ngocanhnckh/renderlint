@@ -122,182 +122,50 @@ function imageContentSize(el) {
 }
 
 // ---------------------------------------------------------------------------
-// Specified (cascaded) style of an element, read from the CSSOM: computed styles
-// always resolve height/width to px, so they cannot tell an explicit `height:150px`
-// apart from `height:auto`. Rules participate in specificity order (a later
-// generic `img{max-width:100%;height:auto}` reset must NOT override a more specific
-// `.thumb{height:200px}`), with inline style above every selector and !important
-// above everything; within one tier the later declaration wins, which is right for
-// the common case of equal-specificity rules.
+// Does the element's rendered height depend on its resource's intrinsic size?
+// The browser answers this itself: size containment (contain: size) makes the
+// box ignore its natural dimensions, so if the height still changes when we
+// vary contain-intrinsic-size between 1px and 1000px, the height comes from
+// the media (unsized); if it stays put, CSS reserved it. The cascade is never
+// read by renderlint: nesting, @container, shadow DOM, adopted and cross-origin
+// stylesheets, specificity and !important are all applied by the engine itself.
+// Width/height attributes still apply under containment via aspect-ratio: auto w/h.
 //
-// A rule whose selector we cannot evaluate positively (any pseudo-class, an
-// unsupported selector) is not skipped: its declarations count as *maybe* applying,
-// which downgrades later conflicting claims from proven to unproven. Unreadable
-// (cross-origin) sheets do the same for every property (the Lighthouse stance:
-// sizing we cannot see may well be there). That biases every gap in our knowledge
-// toward silence rather than toward a finding.
-const CSS_WILDCARD = '__any__';
-function specifiedStyle(el) {
-  const out = {};
-  const props = ['width', 'height', 'aspect-ratio', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'display', 'flex-grow', 'flex-basis', 'align-self'];
-  const mqFails = (t) => {
-    t = String(t || '').trim();
-    if (!t) return false;
-    if (!/^(all|screen)(\s|$)/i.test(t) && !/^\(/.test(t)) return true; // print, speech...
-    try { return !matchMedia(t).matches; } catch (e) { return false; }
-  };
-  const condFails = (r) => {
-    if (r.media) return mqFails(r.media.mediaText);
-    if (r.conditionText) {
-      if (!CSS.supports || !CSS.supports(r.conditionText)) return true;
-      const m = r.conditionText.match(/\((min|max)-width\s*:\s*([\d.]+)(px|r?em)\)/);
-      if (m) { const px = +m[2] * (m[3] === 'px' ? 1 : 16); if (m[1] === 'min' ? px > innerWidth : px < innerWidth) return true; }
-    }
-    return false;
-  };
-  // Specificity [a, b] = [classes/attributes/pseudo-classes, elements], good enough
-  // for author CSS (no IDs in stylesheets used for layout, no :where() counts).
-  const specOf = (compound) => {
-    let a = 0, b = 0;
-    const re = /:(not|is|has|where|matches|nth-child|nth-last-child|nth-of-type|nth-last-of-type)\(([^()]|\([^()]*\))*\)|::?[a-z-]+|\[[^\]]*\]|\.[_a-zA-Z][\w-]*|([a-zA-Z][\w-]*)/g;
-    let m;
-    while ((m = re.exec(compound))) {
-      if (m[1]) { // functional pseudo
-        if (m[1] === 'where') continue;
-        if (/^nth/.test(m[1])) { a++; continue; } // nth-* counts once, its argument does not
-        const inner = specOf(m[0].slice(m[0].indexOf('(') + 1, -1));
-        a += inner[0]; b += inner[1]; // best argument; for the common one-compound case that is the argument itself
-      } else if (m[0][0] === ':') {
-        if (m[0][1] === ':') continue; // pseudo-elements add nothing here
-        a++;
-      } else if (m[0][0] === '[' || m[0][0] === '.') a++;
-      else if (m[2]) b++;
-    }
-    return [a, b];
-  };
-  const cmpSpec = (s1, s2) => s1[0] - s2[0] || s1[1] - s2[1];
-  const setProp = (p, val, spec, imp) => {
-    const cur = out[p];
-    if (cur) {
-      if (cur.imp && !imp) return;
-      if (cur.imp === imp && cmpSpec(spec, cur.spec) < 0) return;
-    }
-    out[p] = { v: val.trim().toLowerCase(), spec, imp };
-  };
-  const maybeProp = (p, v, spec, imp) => {
-    // A rule that may apply: it shadows any weaker claim (the generic reset cannot
-    // prove its height:auto when a stronger selector may fix the height), and an
-    // unproven value is not trusted as fixed on its own.
-    const cur = out[p];
-    if (cur && !cur.maybe && cmpSpec(spec, cur.spec) <= 0) return; // a same/higher-specificity proven claim stands
-    if (cur && cur.maybe && cmpSpec(spec, cur.spec) < 0) return; // keep the stronger unproven candidate
-    out[p] = { v: v || (cur && cur.v) || '', spec, imp, maybe: true };
-  };
-  const visit = (rules, dead, depth) => {
-    if (!rules || depth > 8) return;
-    for (const r of rules) {
-      if (r.cssRules && !r.selectorText) { visit(r.cssRules, dead || condFails(r), depth + 1); continue; } // media/supports/layer blocks, CSS nesting (& resolves to selectorText)
-      if (dead || !r.selectorText || !r.style) continue;
-      for (const sel of r.selectorText.split(',')) {
-        let maybe = false, matched = false, spec = [0, 0];
-        try {
-          matched = el.matches(sel);
-          spec = specOf(sel.replace(/^:where\((.*)\)$/i, '$1'));
-        } catch (e) { maybe = true; } // selector the engine here can't parse
-        if (!matched && !maybe && sel.includes(':')) maybe = true; // pseudo-class state we cannot see: it may apply now or at another moment
-        if (!matched && !maybe) continue;
-        for (const p of props) {
-          const v = r.style.getPropertyValue(p);
-          if (!v || /var\(/.test(v)) continue;
-          const imp = r.style.getPropertyPriority(p) === 'important';
-          if (maybe) maybeProp(p, v, spec, imp);
-          else setProp(p, v, spec, imp);
-        }
-        break; // one matching/maybe selector per rule is enough
-      }
-    }
-  };
-  let unreadable = false;
-  for (const sheet of document.styleSheets) {
-    if (sheet.ownerNode && sheet.ownerNode.id === '__renderlint_pe') continue;
-    if (sheet.media && mqFails(sheet.media.mediaText)) continue;
-    let rules;
-    try { rules = sheet.cssRules; } catch (e) { unreadable = true; continue; } // cross-origin sheet: may size anything
-    visit(rules, false, 0);
+// Synchronous, no network: two forced layouts per candidate, and the original
+// style attribute is restored immediately (before any paint; the run's stress
+// pass mutating text is the precedent for MutationObservers possibly seeing the
+// toggle). Returns true (height tracks the media), false (height is reserved),
+// or null (probe impossible: zero width).
+RL.heightFollowsMedia = function heightFollowsMedia(el) {
+  const r = el.getBoundingClientRect();
+  const w = r.width, h0 = r.height;
+  if (w <= 0 || h0 <= 0) return null;
+  const saved = el.getAttribute('style');
+  try {
+    const probe = (ih) => {
+      el.style.setProperty('contain', 'size', 'important');
+      el.style.setProperty('contain-intrinsic-size', w + 'px ' + ih + 'px', 'important');
+      return el.getBoundingClientRect().height;
+    };
+    const h1 = probe(1), h2 = probe(1000);
+    const tol = Math.max(1, h0 * 0.02);
+    // Reserved only if both probes reproduce the rendered height: a partly
+    // constrained box (e.g. only max-height) counts as tracking the media.
+    return !(Math.abs(h1 - h0) <= tol && Math.abs(h2 - h0) <= tol);
+  } finally {
+    if (saved === null) el.removeAttribute('style');
+    else el.setAttribute('style', saved);
   }
-  for (const p of props) {
-    const v = el.style.getPropertyValue(p);
-    if (v && !/var\(/.test(v)) setProp(p, v, [1000, 1000], el.style.getPropertyPriority(p) === 'important');
-  }
-  if (unreadable) for (const p of props) maybeProp(p);
-  for (const p of props) {
-    const c = out[p];
-    if (!c) continue;
-    if (c.maybe) out[CSS_WILDCARD] = true;
-    out[p] = c.v;
-  }
-  return out;
-}
-RL.specifiedStyle = specifiedStyle;
+};
 
-// Is the element's height reserved before its resource loads, when CSS failed to
-// prove it? For a loaded raster image the geometry answers it: if the rendered
-// height follows the intrinsic ratio from the rendered width, the height comes
-// from the resource (not reserved); if it differs, something already fixes it.
-// Returns true (reserved), false (tracks the resource), or null (can't tell).
-function heightReservedByGeometry(el, size) {
-  const natW = el.naturalWidth, natH = el.naturalHeight;
-  if (!natW || !natH) return null;
-  const s = RL.cs(el);
-  if (s.objectFit && s.objectFit !== 'fill') return true; // the box is sized, the resource letterboxes inside it
-  if (size.w < 16 || size.h < 16) return null;
-  const predH = size.w * natH / natW;
-  if (Math.abs(size.h - predH) > Math.max(2, 0.02 * predH)) return true;
-  return false;
-}
-
-// The element's height is fixed by CSS, not by the loaded resource: an explicit
-// height, an absolutely/fixed positioned box with both vertical insets, a flex
-// item stretched across a fixed-height row, or a row track of a fixed-height grid.
-// spec.unknown means the CSSOM could not prove the cascade (pseudo-class selectors,
-// unreadable sheets): every value it holds is a lower bound, so only a proven
-// auto/none counts against, anything unproven counts for silence.
-function hasFixedHeightLayout(el, spec) {
-  const unknown = !!spec[CSS_WILDCARD];
-  const pos = spec.position || (unknown ? '' : RL.cs(el).position); // position from computed style: exact, and a positioned box shifts nothing
-  if (pos === 'absolute' || pos === 'fixed') return true; // out of flow: loading it pushes nothing
-  const h = spec.height;
-  const generic = /^(auto|none|inherit|initial|unset|revert)$/.test(h);
-  const p = RL.parentOf(el);
-  const parentFixed = p && (() => {
-    const ph = specifiedStyle(p).height;
-    return ph && !/^(auto|none|inherit|initial|unset|revert)$/.test(ph);
-  })();
-  // The ubiquitous `img{max-width:100%;height:auto}` reset: with nothing stronger,
-  // treat it as no height at all so an HTML height attribute can still reserve the box.
-  const hAutoReset = !unknown && (!h || (h === 'auto' && !el.style.getPropertyValue('height')));
-  const effH = hAutoReset ? '' : h;
-  const maybeFixed = effH && !generic;
-  if (maybeFixed && unknown) return true; // unproven (pseudo-class selector or unreadable sheet): bias to silence
-  if (effH && !generic && !/%$/.test(effH)) return true; // a proven fixed length
-  if (effH && /%$/.test(effH) && p) {
-    if (parentFixed) return true; // resolves against a definite parent height
-    if (el.getBoundingClientRect().height >= p.getBoundingClientRect().height * 0.98) return true; // already the full parent: nothing to grow into
-  }
-  if (unknown && (maybeFixed || pos === 'relative' || spec.inset || spec.top || spec.bottom || spec['aspect-ratio'])) return true;
-  const inset = spec.inset || '';
-  const top = spec.top, bottom = spec.bottom;
-  const isAutoInset = (v) => !v || v === 'auto';
-  const bothInset = (inset && !/\bauto\b/.test(inset)) || (!isAutoInset(top) && !isAutoInset(bottom));
-  if (p && bothInset && pos === 'relative') return true; // CSS2.1: both insets honoured, height constrained
-  if (p && !generic) {
-    const pd = RL.cs(p).display;
-    if (/^(flex|inline-flex)$/.test(pd) && RL.cs(p).flexDirection.startsWith('row') && /stretch/.test(spec['align-self'] || RL.cs(p).alignItems)) {
-      if (parentFixed) return true; // stretched across a fixed-height row: the row reserves the height
-    }
-    if (/^(grid|inline-grid)$/.test(pd) && RL.cs(p).gridTemplateRows !== 'none') {
-      if (parentFixed) return true; // row track of a fixed-height grid
-    }
+// The element can never grow taller than it renders now: an ancestor clips its
+// overflow at a fixed height, so even an unsized resource cannot push content
+// further down (a cropped hero/card image). Deliberate pattern → silence.
+function clippedByAncestor(el) {
+  for (let p = RL.parentOf(el); p && p !== document.body && p !== document.documentElement; p = RL.parentOf(p)) {
+    const s = RL.cs(p);
+    if (!/\b(hidden|scroll|auto|clip)\b/.test(s.overflowY)) continue;
+    if (s.height !== 'auto' || s.maxHeight !== 'none') return true;
   }
   return false;
 }
@@ -307,31 +175,43 @@ RL.rule({
   run(ctx) {
     for (const el of ctx.elements) {
       const tag = el.tagName;
-      if (!((tag === 'IMG') || (tag === 'VIDEO' && el.getAttribute('poster')) || tag === 'IFRAME')) continue;
+      if (!(tag === 'IMG' || (tag === 'VIDEO' && el.getAttribute('poster')) || tag === 'IFRAME')) continue;
       if (!RL.isVisible(el) || RL.isIgnored(el, 'unsized-image')) continue;
       const size = imageContentSize(el);
       if (Math.max(size.w, size.h) < 48) continue;
-      if (tag === 'IMG' && el.complete && !el.naturalWidth) continue; // broken: reported by broken-image, and it reserves its fallback box
-      const spec = specifiedStyle(el);
+      if (tag === 'IMG' && el.complete && !el.naturalWidth) continue; // broken: reported by broken-image
+      if (tag === 'IFRAME') {
+        // <iframe> has no intrinsic size (always the 300x150 default); it is
+        // unsized only when neither attribute nor CSS gives it a box.
+        if (el.getAttribute('height') || RL.cs(el).height !== 'auto') continue;
+        const ar = RL.cs(el).aspectRatio;
+        if (ar && ar !== 'auto') continue;
+        ctx.report({ rule: 'unsized-image', el, message: '<iframe> has no height, so it gets the 150px default and can shift the layout when embedded content resizes it.' });
+        continue;
+      }
+      const s = RL.cs(el);
+      if (s.position === 'fixed' || s.position === 'absolute') continue; // out of flow: loads push nothing
+      const ar = s.aspectRatio;
+      if (ar && ar !== 'auto' && !/^auto\s/.test(ar)) continue; // CSS reserves the ratio (engine-read: nesting, @container, cross-origin sheets all covered)
+      // The box is sized and the media letterboxes inside it. <img> only: the UA
+      // default object-fit for <video> is contain, so this would swallow every poster.
+      if (tag === 'IMG' && (s.objectFit === 'contain' || s.objectFit === 'cover')) continue;
+      // The width+height attribute pair maps to aspect-ratio: auto w/h and
+      // reserves the box before load. width="100%" or height="auto" reserves
+      // nothing on its own.
       const attrDim = (node, name) => {
         const v = node.getAttribute(name);
-        return v !== null && v.trim() !== '' && !/%$/.test(v.trim()); // width="100%" reserves nothing on its own
+        return v !== null && v.trim() !== '' && !/%$|^auto$/i.test(v.trim());
       };
-      let ar = spec['aspect-ratio'];
-      if (!ar && !spec[CSS_WILDCARD]) {
-        const car = RL.cs(el).aspectRatio;
-        if (car && car !== 'auto') ar = car; // aspect-ratio from computed style: covers unreadable sheets
-      }
-      if (ar && ar !== 'auto') continue;
-      // A numeric HTML height attribute reserves height on its own (it maps to the
-      // aspect-ratio property): width then comes from CSS or the intrinsic size.
-      if (attrDim(el, 'height') && (!spec.height || /^auto$/.test(spec.height))) continue;
-      if (attrDim(el, 'width') && attrDim(el, 'height')) continue;
+      if (tag === 'IMG' && attrDim(el, 'width') && attrDim(el, 'height')) continue;
       // <picture><source width height> sizes the img like the attributes do.
       if (tag === 'IMG' && el.parentElement && el.parentElement.tagName === 'PICTURE' &&
-        Array.from(el.parentElement.querySelectorAll('source')).some((s) => attrDim(s, 'width') && attrDim(s, 'height'))) continue;
-      if (hasFixedHeightLayout(el, spec)) continue;
-      if (heightReservedByGeometry(el, size) === false) {
+        Array.from(el.parentElement.querySelectorAll('source')).some((src) => attrDim(src, 'width') && attrDim(src, 'height'))) continue;
+      if (clippedByAncestor(el)) continue;
+      // Ask the browser whether the rendered height tracks the media's intrinsic
+      // size (see RL.heightFollowsMedia). An SVG <img> reports its intrinsic size
+      // from the file before load, so the probe is honest there too.
+      if (RL.heightFollowsMedia(el)) {
         ctx.report({
           rule: 'unsized-image', el,
           message: '<' + tag.toLowerCase() + '> has no width/height, aspect-ratio, or fixed height, so loading it can shift the layout.',
@@ -372,9 +252,8 @@ RL.rule({
       if (RL.isIgnored(el, 'image-resolution') || isSvgImage(el)) continue;
       const s = RL.cs(el);
       if (/pixelated|crisp-edges/.test(s.imageRendering)) continue;
-      // object-fit contain/none/scale-down letterbox the image inside its box instead
-      // of stretching it: the box can be bigger than the source without upscaling it.
-      if (s.objectFit && s.objectFit !== 'fill') continue;
+      const fit = s.objectFit;
+      if (fit && fit !== 'fill' && fit !== 'cover') continue; // contain/none/scale-down letterbox instead of stretching
       if (isLqipPlaceholder(el)) continue;
       // A responsive source set may select a larger asset at another viewport/DPR.
       // Do not guess which candidate the author intended from its URL. The same goes
@@ -385,7 +264,11 @@ RL.rule({
       if (pic && Array.from(pic.querySelectorAll('source')).some((s) => s.getAttribute('srcset'))) continue;
       const size = imageContentSize(el);
       if (Math.max(size.w, size.h) < 64) continue;
-      const requiredW = size.w * dpr, requiredH = size.h * dpr;
+      // object-fit: cover crops instead of stretching: the real upscale factor is
+      // the larger axis ratio (Tailwind object-cover heroes upscale that way).
+      const effW = fit === 'cover' ? Math.max(size.w, size.h * (el.naturalWidth / el.naturalHeight)) : size.w;
+      const effH = fit === 'cover' ? Math.max(size.h, size.w * (el.naturalHeight / el.naturalWidth)) : size.h;
+      const requiredW = effW * dpr, requiredH = effH * dpr;
       if (el.naturalWidth >= requiredW * 0.75 && el.naturalHeight >= requiredH * 0.75) continue;
       const shownW = Math.round(size.w), shownH = Math.round(size.h);
       const density = dpr === 1 ? 'the 1x density of this run' : dpr + 'x density';
