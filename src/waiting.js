@@ -232,23 +232,73 @@ function outline(png, r, t = 3) {
 // data showed something meanwhile. Returns loading-state findings (warnings). `prepare` reloads the
 // analyzer (and anything else the page needs) once the page is there.
 export const POOR_CLS = 0.1; // Core Web Vitals: CLS up to 0.1 is "good" (0.25 and over "poor")
-const LAYOUT_SHIFT = () => new Promise((resolve) => {
-  const entries = [];
-  try {
-    new PerformanceObserver((l) => entries.push(...l.getEntries())).observe({ type: 'layout-shift', buffered: true });
-  } catch (e) { resolve(0); return; }
-  setTimeout(() => {
-    let worst = 0, sum = 0, first = 0, last = 0;
-    for (const e of entries) {
-      if (e.hadRecentInput) continue;
-      if (sum && (e.startTime - last > 1000 || e.startTime - first > 5000)) sum = 0;
-      if (!sum) first = e.startTime;
-      sum += e.value; last = e.startTime;
-      worst = Math.max(worst, sum);
+// Start this before releasing held data, so the entry sources still point at the DOM that
+// shifted.  The pre-release boxes also let us name a real growing thing above the moved content.
+const LAYOUT_SHIFT = (action) => {
+  if (action === 'start') {
+    const before = new Map();
+    for (const el of document.body.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect();
+      before.set(el, { x: r.x, y: r.y, w: r.width, h: r.height });
     }
-    resolve(worst);
-  }, 50);
-});
+    const state = window.__rlLayoutShift = { entries: [], before, fontLoaded: false };
+    try {
+      state.observer = new PerformanceObserver((l) => state.entries.push(...l.getEntries()));
+      state.observer.observe({ type: 'layout-shift', buffered: true });
+      if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { state.fontLoaded = true; });
+    } catch (e) { window.__rlLayoutShift = null; }
+    return;
+  }
+  const state = window.__rlLayoutShift;
+  window.__rlLayoutShift = null;
+  if (!state) return { cls: 0, shifted: [], cause: null };
+  state.observer.disconnect();
+  let worst = 0, sum = 0, first = 0, last = 0, windowEntries = [];
+  let active = [];
+  for (const e of state.entries) {
+    if (e.hadRecentInput) continue;
+    if (sum && (e.startTime - last > 1000 || e.startTime - first > 5000)) { sum = 0; active = []; }
+    if (!sum) first = e.startTime;
+    sum += e.value; last = e.startTime; active.push(e);
+    if (sum > worst) { worst = sum; windowEntries = active.slice(); }
+  }
+  const rect = (r) => r && { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width !== undefined ? r.width : r.w), h: Math.round(r.height !== undefined ? r.height : r.h) };
+  const moved = new Map();
+  for (const e of windowEntries) for (const s of e.sources || []) {
+    if (!s.node || s.node.nodeType !== 1) continue;
+    const distance = Math.abs((s.currentRect && s.currentRect.y || 0) - (s.previousRect && s.previousRect.y || 0)) + Math.abs((s.currentRect && s.currentRect.x || 0) - (s.previousRect && s.previousRect.x || 0));
+    const old = moved.get(s.node);
+    if (!old || distance > old.distance) moved.set(s.node, { node: s.node, from: rect(s.previousRect), to: rect(s.currentRect), distance });
+  }
+  const shifted = [...moved.values()].sort((a, b) => b.distance - a.distance).map((x) => ({ ...window.__renderlint.describe(x.node), from: x.from, to: x.to, distance: x.distance }));
+  const target = moved.size ? [...moved.values()].sort((a, b) => b.distance - a.distance)[0] : null;
+  let cause = null;
+  if (target) {
+    const beforeTarget = target.from || state.before.get(target.node);
+    const candidates = [];
+    for (const [el, was] of state.before) {
+      if (!el.isConnected || el === target.node || el.contains(target.node)) continue;
+      const now = el.getBoundingClientRect();
+      const grew = now.height - was.h;
+      // It must have grown from above the old target; this deliberately excludes unrelated updates.
+      if (grew > 1 && was.y + was.h <= beforeTarget.y + 1 && now.y <= beforeTarget.y + 1) candidates.push({ el, was, now, grew });
+    }
+    candidates.sort((a, b) => b.grew - a.grew);
+    const c = candidates[0];
+    if (c) {
+      const d = window.__renderlint.describe(c.el);
+      const media = c.el.matches('img,video,iframe') ? c.el : c.el.querySelector('img,video,iframe');
+      let unsized = false;
+      if (media) {
+        const style = getComputedStyle(media);
+        unsized = !media.hasAttribute('width') && !media.hasAttribute('height') && (!style.aspectRatio || style.aspectRatio === 'auto');
+      }
+      cause = { selector: d.selector, from: rect(c.was), to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
+    }
+  }
+  if (!cause && state.fontLoaded) cause = { font: true };
+  return { cls: worst, shifted, cause };
+};
 export async function checkLoadingState(page, { url, timeout = 30000, prepare, waitReady, shotFile, layoutShift = true, log = () => {} }) {
   const ctl = await requestControl(page);
   const origin = new URL(url).origin;
@@ -264,17 +314,27 @@ export async function checkLoadingState(page, { url, timeout = 30000, prepare, w
     await prepare();
     const look = await lookWhileWaiting(page);
     const held = ctl.held.slice();
+    await page.evaluate(LAYOUT_SHIFT, 'start').catch(() => {});
     ctl.release();
     await waitReady();
     const after = await lookAfterData(page);
     const found = [];
-    // content jumping as the data arrives (Core Web Vitals CLS: worst 5s window of shifts less than 1s apart)
-    const cls = await page.evaluate(LAYOUT_SHIFT).catch(() => 0);
+    // Core Web Vitals CLS: worst 5s window of shifts less than 1s apart.
+    const shift = await page.evaluate(LAYOUT_SHIFT, 'finish').catch(() => ({ cls: 0, shifted: [], cause: null }));
+    const cls = shift.cls || 0;
     if (process.env.RENDERLINT_DEBUG) log(`    loading: held ${held.length}, CLS ${cls.toFixed(3)}`);
     if (layoutShift && cls > POOR_CLS) {
-      found.push({ rule: 'layout-shift', severity: 'warn', selector: 'body',
-        message: `Content jumps when this page's data arrives (Cumulative Layout Shift ${cls.toFixed(2)} with the data ${WAIT_MS / 1000}s late; Core Web Vitals wants 0.1 or less): text and buttons move, so users lose their place or click the wrong thing. Reserve the space first: a skeleton the size of the content that is coming, min-height on areas filled by data, width and height (or aspect-ratio) on images, and no banners inserted above content already shown.`,
-        details: { cls: +cls.toFixed(3), requests: held.map((r) => r.method + ' ' + r.url) } });
+      const main = shift.shifted && shift.shifted[0];
+      const cause = shift.cause;
+      const why = cause && cause.unsized ? ` ${cause.selector} grew from ${cause.from.h} to ${cause.to.h}px and contains ${cause.unsized}, an ${cause.tag} without width/height or aspect-ratio.`
+        : cause && cause.font ? ' A web font finished loading during this window.'
+          : cause ? ` ${cause.selector} grew from ${cause.from.h} to ${cause.to.h}px above it.`
+            : ' The cause could not be determined from the layout-shift entries.';
+      const layoutShot = shotFile && main && await (async () => writeMarked(shotFile.replace(/-loading(\.png)?$/, '-layout-shift$1'), after.c, [main.rect]))().catch(() => undefined);
+      found.push({ rule: 'layout-shift', severity: 'warn', selector: main ? main.selector : 'body', rect: main && main.rect, text: main && main.text, source: main && main.source,
+        ...(layoutShot ? { screenshot: layoutShot, ownShot: true } : {}),
+        message: `Content jumps when this page's data arrives (Cumulative Layout Shift ${cls.toFixed(2)} with the data ${WAIT_MS / 1000}s late; Core Web Vitals wants 0.1 or less): text and buttons move, so users lose their place or click the wrong thing.${why} Reserve the space first: a skeleton the size of the content that is coming, min-height on areas filled by data, width and height (or aspect-ratio) on images, and no banners inserted above content already shown.`,
+        details: { cls: +cls.toFixed(3), requests: held.map((r) => r.method + ' ' + r.url), shifted: (shift.shifted || []).map(({ selector, from, to }) => ({ selector, from, to })), cause } });
     }
     const { blank } = blankWhileWaiting(look, after);
     if (!blank.length) return found;

@@ -318,7 +318,7 @@ export const RULES = {
   'layout-shift': {
     severity: 'warn',
     category: 'ux',
-    summary: 'Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. Measured while the loading-state check holds the page\'s data for a second and releases it.',
+    summary: 'Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. The finding names the most-shifted element and, when the browser\'s layout-shift sources make it clear, the growing element or unsized media that caused it. Measured while the loading-state check holds the page\'s data for a second and releases it.',
     fix: 'Reserve the space before the content arrives: a skeleton the size of the content, width and height (or aspect-ratio) on images, video and embeds, min-height on areas filled by data, and no banners inserted above existing content.',
   },
   'empty-state': {

@@ -50,6 +50,21 @@ test('text ending in "…" that is not a loading message ("More…") does not co
 test('a banner pushed in above the content when the data arrives: layout-shift', async () => {
   const res = await run('shift.html');
   assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#list/);
+  assert.match(shift.message, /#promo/);
+  assert.ok(shift.rect);
+  assert.ok(shift.details.shifted.some((s) => /#list/.test(s.selector)));
+});
+
+test('an unsized cover inserted above a story names the moved content and cause', async () => {
+  const res = await run('shift-image.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#story/);
+  assert.match(shift.message, /#cover/);
+  assert.match(shift.message, /img without width\/height/);
+  assert.ok(shift.details.cause.unsized);
 });
 
 test('loading: false skips the pass', async () => {
