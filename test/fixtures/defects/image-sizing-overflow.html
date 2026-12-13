@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content=""><meta name="expect-warn" content="unsized-image"><title>Image sizing: overflow wrappers</title>
+<style>body{margin:0;padding:16px;color:#111;background:#fff;max-width:900px}</style></head><body><h1>overflow wrappers</h1>
+<!-- An overflow-x:hidden wrapper (overflow-y computes to auto) must NOT silence the rule:
+     its height is its content's height, so the unsized img still pushes the page down. -->
+<div style="overflow-x:hidden"><img id="fn_wrapx" src="photo-800x600.png" alt="a" style="width:100%"></div>
+<!-- Same for a rounded card's overflow:hidden: content height tracks the img, nothing is cropped. -->
+<div style="overflow:hidden;border-radius:8px"><img id="fn_card" src="photo-800x600.png" alt="b" style="width:100%"></div>
+<!-- Tailwind w-full h-auto object-cover: height:auto means the box height still comes from the media. -->
+<img id="fn_twcover" src="photo-800x600.png" alt="d" style="width:100%;height:auto;object-fit:cover">
+<!-- Must stay silent: the wrapper clips at a fixed 200px height, so the resource cannot push content down. -->
+<div style="overflow:hidden;height:200px"><img id="ok_crop" src="photo-800x600.png" alt="e" style="width:100%"></div>
+<!-- Must stay silent: the img's own box is fixed (the probe finds it sized regardless of object-fit). -->
+<img id="ok_cover_fine" src="photo-400x300.png" alt="g" style="width:300px;height:75px;object-fit:cover">
+</body></html>

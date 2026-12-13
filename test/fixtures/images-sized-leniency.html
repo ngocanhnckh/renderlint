@@ -20,9 +20,10 @@
 <style>@layer comps{.lay img{height:200px;width:auto}}</style>
 <div class="lay"><img id="fp_layer" src="clean/photo-400x300.png" alt="g"></div>
 <!-- width:100% on a grid item opts out of the grid's stretch sizing, so its height comes
-     from its intrinsic ratio: genuinely media-dependent (a natural img in the same grid
-     stretches to the track and probes "sized"). Same through a display:contents wrapper. -->
-<style>.g2{display:grid;grid-template-rows:220px;grid-template-columns:300px;height:220px}</style>
+     from its intrinsic ratio — but the fixed 220px track cannot grow: the probe sees the
+     grid's height stay at 220px between the 1px and 1000px intrinsic heights and reports
+     the image as cropped by a fixed-height box (silent). Same through a display:contents wrapper. -->
+<style>.g2{display:grid;grid-template-rows:220px;grid-template-columns:300px;height:220px;overflow:hidden}</style>
 <div class="g2"><div style="display:contents"><img id="fp_dcontents" src="clean/photo-400x300.png" alt="d" style="width:100%"></div></div>
 <div class="g2"><img id="cmp_grid_nodc" src="clean/photo-400x300.png" alt="d2" style="width:100%"></div>
 <!-- Unsized video poster: the spec REQUIRES unsized-image to fire here (the poster's height

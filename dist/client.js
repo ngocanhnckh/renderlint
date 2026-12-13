@@ -1716,8 +1716,8 @@ function imageContentSize(el) {
 // Synchronous, no network: two forced layouts per candidate, and the original
 // style attribute is restored immediately (before any paint; the run's stress
 // pass mutating text is the precedent for MutationObservers possibly seeing the
-// toggle). Returns true (height tracks the media), false (height is reserved),
-// or null (probe impossible: zero width).
+// toggle). Returns { tracksMedia, h1, h2 } (h1/h2 are the rendered heights at
+// the 1px/1000px intrinsic heights), or null (probe impossible: zero width).
 RL.heightFollowsMedia = function heightFollowsMedia(el) {
   const r = el.getBoundingClientRect();
   const w = r.width, h0 = r.height;
@@ -1733,21 +1733,43 @@ RL.heightFollowsMedia = function heightFollowsMedia(el) {
     const tol = Math.max(1, h0 * 0.02);
     // Reserved only if both probes reproduce the rendered height: a partly
     // constrained box (e.g. only max-height) counts as tracking the media.
-    return !(Math.abs(h1 - h0) <= tol && Math.abs(h2 - h0) <= tol);
+    return { tracksMedia: !(Math.abs(h1 - h0) <= tol && Math.abs(h2 - h0) <= tol), h1, h2 };
   } finally {
-    if (saved === null) el.removeAttribute('style');
+    // Read the attribute back first: Chromium syncs style attribute changes to
+    // the attribute lazily, so a bare removeAttribute would leave style="" behind.
+    if (saved === null) { el.getAttribute('style'); el.removeAttribute('style'); }
     else el.setAttribute('style', saved);
   }
 };
 
-// The element can never grow taller than it renders now: an ancestor clips its
-// overflow at a fixed height, so even an unsized resource cannot push content
-// further down (a cropped hero/card image). Deliberate pattern → silence.
+// True when the probe measurements place el inside a box whose height cannot
+// grow: an overflow-clipping ancestor that keeps a fixed height (its own probe
+// values h1/h2 both land at the same height, e.g. a cropped hero at height:200px
+// or a fixed-height grid track), or a box whose content box is a no-op for the
+// resource (h2 == 1px: nothing grows below it, e.g. an intrinsic-ratio grid row).
+// Deliberate patterns the resource cannot push further down → silence.
+function isCroppedOrNoopBox(probe) {
+  return probe.h2 <= 1.5 || (probe.h1 === probe.h2 && probe.h1 > 1.5);
+}
+
+// The element can never grow taller than it renders now: an ancestor caps its
+// box at a height the resource cannot grow (a fixed-height grid track, a flex
+// row of fixed height), optionally clipping the overflow (a cropped hero/card
+// image). Computed height is always px, so "fixed" cannot be read off it; ask
+// the engine instead: run the probe's contain-intrinsic-size measurements on
+// the ancestor. If its height stays put between the 1px and 1000px intrinsic
+// heights, the resource cannot push content further down. An overflow-x:hidden
+// wrapper (overflow-y computes to auto) or rounded card has its own content
+// height, so it tracks the media and does NOT count as a cap.
 function clippedByAncestor(el) {
   for (let p = RL.parentOf(el); p && p !== document.body && p !== document.documentElement; p = RL.parentOf(p)) {
     const s = RL.cs(p);
-    if (!/\b(hidden|scroll|auto|clip)\b/.test(s.overflowY)) continue;
-    if (s.height !== 'auto' || s.maxHeight !== 'none') return true;
+    const probe = RL.heightFollowsMedia(p);
+    if (probe && isCroppedOrNoopBox(probe)) return true;
+    if (/\b(hidden|scroll|auto|clip)\b/.test(s.overflowY) && s.maxHeight !== 'none') return true;
+    // A visible-overflow ancestor whose height is capped only by its CONTENT
+    // (e.g. a tall sibling sharing a stretch-sized grid row) is not proof: the
+    // img would still replace that content on load.
   }
   return false;
 }
@@ -1775,9 +1797,9 @@ RL.rule({
       if (s.position === 'fixed' || s.position === 'absolute') continue; // out of flow: loads push nothing
       const ar = s.aspectRatio;
       if (ar && ar !== 'auto' && !/^auto\s/.test(ar)) continue; // CSS reserves the ratio (engine-read: nesting, @container, cross-origin sheets all covered)
-      // The box is sized and the media letterboxes inside it. <img> only: the UA
-      // default object-fit for <video> is contain, so this would swallow every poster.
-      if (tag === 'IMG' && (s.objectFit === 'contain' || s.objectFit === 'cover')) continue;
+      // No object-fit skip: the layout probe below already sees a sized box (fixed
+      // height, letterboxing contain box) as reserved and an unsized one (Tailwind
+      // w-full h-auto object-cover) as tracking the media, for <img> and <video> alike.
       // The width+height attribute pair maps to aspect-ratio: auto w/h and
       // reserves the box before load. width="100%" or height="auto" reserves
       // nothing on its own.
@@ -1789,11 +1811,9 @@ RL.rule({
       // <picture><source width height> sizes the img like the attributes do.
       if (tag === 'IMG' && el.parentElement && el.parentElement.tagName === 'PICTURE' &&
         Array.from(el.parentElement.querySelectorAll('source')).some((src) => attrDim(src, 'width') && attrDim(src, 'height'))) continue;
-      if (clippedByAncestor(el)) continue;
-      // Ask the browser whether the rendered height tracks the media's intrinsic
-      // size (see RL.heightFollowsMedia). An SVG <img> reports its intrinsic size
-      // from the file before load, so the probe is honest there too.
-      if (RL.heightFollowsMedia(el)) {
+      const probe = RL.heightFollowsMedia(el);
+      if (probe && (probe.tracksMedia || isCroppedOrNoopBox(probe)) && clippedByAncestor(el)) continue;
+      if (probe && probe.tracksMedia) {
         ctx.report({
           rule: 'unsized-image', el,
           message: '<' + tag.toLowerCase() + '> has no width/height, aspect-ratio, or fixed height, so loading it can shift the layout.',

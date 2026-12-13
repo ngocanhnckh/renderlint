@@ -11,6 +11,8 @@ import { mergeIssues } from '../src/report.js';
 import { suggestColor, contrast } from '../src/color.js';
 import { upsertSection, agentSection } from '../src/agent-instructions.js';
 import { check } from '../src/index.js';
+import { analyzerSource } from '../src/analyzer/bundle.js';
+import { launchBrowser } from '../src/browser.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -131,4 +133,39 @@ test('default concurrency: half the cores (3 to 4), fewer when free memory is sh
   assert.equal(defaultConcurrency({ cores: 8, free: 1100 * MB, os: 'linux' }), 1);
   assert.equal(defaultConcurrency({ cores: 8, free: 800 * MB, os: 'darwin' }), 4);
   assert.equal(defaultConcurrency({ cores: 2, free: 0, os: 'linux' }), 3);
+});
+
+test('unsized-image layout probe leaves no style attribute behind (B1)', async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.goto('data:text/html,<img id="i" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:50px;height:50px"><img id="n" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">');
+    await page.addScriptTag({ content: analyzerSource() });
+    const out = await page.evaluate(() => {
+      const RL = window.__renderlint;
+      const i = document.getElementById('i');
+      const n = document.getElementById('n');
+      const before = i.getAttribute('style');
+      RL.heightFollowsMedia(n); // no style attribute at all
+      RL.heightFollowsMedia(i); // pre-existing inline style
+      RL.analyze({ noScroll: true, rules: { 'unsized-image': 'warn' } });
+      return { nHas: n.hasAttribute('style'), iHas: i.hasAttribute('style'), iStyle: i.getAttribute('style'), before };
+    });
+    assert.equal(out.nHas, false, 'analyzed <img> without a style attribute must not have one after the probe');
+    assert.equal(out.iHas, true);
+    assert.equal(out.iStyle, out.before, 'pre-existing inline style must be restored exactly');
+  } finally { await browser.close(); }
+});
+
+test('image-sizing-pseudo fires unsized-image on the video poster specifically (N3)', async () => {
+  const browser = await launchBrowser();
+  try {
+    const res = await check({
+      targets: [join(here, 'fixtures/defects/image-sizing-pseudo.html')], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+      config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), sweep: false },
+    });
+    const hits = res.issues.filter((i) => i.rule === 'unsized-image');
+    assert.ok(hits.some((i) => /#tp_video/.test(i.selector) && /^<video>/.test(i.message)), 'expected the unsized <video> poster to be reported: ' + JSON.stringify(hits));
+    assert.ok(hits.some((i) => /#tp_plain/.test(i.selector)), 'expected the plain unsized <img> to be reported: ' + JSON.stringify(hits));
+  } finally { await browser.close(); }
 });
