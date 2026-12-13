@@ -301,6 +301,7 @@ const LAYOUT_SHIFT = (action) => {
       const style = getComputedStyle(media);
       if (style.aspectRatio && style.aspectRatio !== 'auto') return false;
       const keep = media.getAttribute('style');
+      const rendered = media.getBoundingClientRect().height; // before the probe: below it equals h2
       const w = media.getBoundingClientRect().width;
       let sized = false;
       try {
@@ -309,10 +310,12 @@ const LAYOUT_SHIFT = (action) => {
         const h1 = media.getBoundingClientRect().height;
         media.style.setProperty('contain-intrinsic-size', `${Math.round(w)}px 1000px`, 'important');
         const h2 = media.getBoundingClientRect().height;
-        const rendered = media.getBoundingClientRect().height;
         sized = Math.abs(h1 - h2) <= 1 && Math.abs(h1 - rendered) <= 1;
       } catch (e) { /* treated as unsized */ }
       if (keep === null) media.removeAttribute('style'); else media.setAttribute('style', keep);
+      // Chromium re-serializes the style attribute as the probe runs, so the remove above can leave
+      // style="" on an element that never had one; read it back (forces a sync) and remove again.
+      if (keep === null && media.getAttribute('style') !== null) media.removeAttribute('style');
       return !sized;
     };
     // Not part of the flow above the moved content: out-of-flow boxes (a fixed toast, an absolute
@@ -325,15 +328,23 @@ const LAYOUT_SHIFT = (action) => {
     // shift is mostly unexplained by it (a sidebar badge growing 25px did not move content 360px)
     const share = (growth, target) => growth >= Math.min(target.distance * 0.5, ((target.to && target.to.h) || Infinity) * 2) || growth >= target.distance;
     // LayoutShift rects are clipped viewport coords; add the scroll so from/to are document coords like every other finding's rect.
+    // state.before boxes are already in document coords: round them, but never add the scroll again.
     const scroll = state.scroll || 0;
     const rect = (r) => r && { x: Math.round(r.x), y: Math.round(r.y + scroll), w: Math.round(r.width !== undefined ? r.width : r.w), h: Math.round(r.height !== undefined ? r.height : r.h) };
+    const docRect = (r) => r && { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width !== undefined ? r.width : r.w), h: Math.round(r.height !== undefined ? r.height : r.h) };
     const moved = new Map();
     for (const e of windowEntries) for (const s of e.sources || []) {
       if (!s.node || s.node.nodeType !== 1 || !s.node.isConnected) continue;
-      const distance = Math.abs((s.currentRect && s.currentRect.y || 0) - (s.previousRect && s.previousRect.y || 0)) + Math.abs((s.currentRect && s.currentRect.x || 0) - (s.previousRect && s.previousRect.x || 0));
-      if (!s.previousRect || !s.currentRect || (!s.currentRect.width && !s.currentRect.height)) continue; // appeared off screen
+      if (!s.currentRect || (!s.currentRect.width && !s.currentRect.height)) continue; // appeared off screen
+      // Scrolling into view gives an empty previousRect: fall back to the start-of-pass box (document
+      // coords) so the distance is real, and skip the node when there is no earlier box at all.
+      const doc = s.previousRect && (s.previousRect.width || s.previousRect.height);
+      const prev = doc ? s.previousRect : state.before.get(s.node);
+      if (!prev) continue;
+      const prevY = doc ? prev.y + scroll : prev.y, prevX = prev.x || 0;
+      const distance = Math.abs(s.currentRect.y + scroll - prevY) + Math.abs(s.currentRect.x - prevX);
       const old = moved.get(s.node);
-      if (!old || distance > old.distance) moved.set(s.node, { node: s.node, from: rect(s.previousRect), to: rect(s.currentRect), distance });
+      if (!old || distance > old.distance) moved.set(s.node, { node: s.node, from: doc ? rect(prev) : docRect(prev), to: rect(s.currentRect), distance });
     }
     // the worst few is enough to see what moved; every entry's own rect is above the finding
     const shifted = [...moved.values()].sort((a, b) => b.distance - a.distance).slice(0, 5).map((x) => ({ ...window.__renderlint.describe(x.node), from: x.from, to: x.to, distance: x.distance }));
@@ -368,8 +379,8 @@ const LAYOUT_SHIFT = (action) => {
             const mediaGrew = mw ? mr.height - mw.h : mr.height;
             if (mediaGrew >= c.grew * 0.5 && unsizedMedia(media)) unsized = true;
           }
-          // `was` and the from-rect are already in document coords; `now` is a viewport rect that needs the scroll.
-          cause = { selector: d.selector, from: { ...c.was }, to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
+          // `was` is already in document coords (round it, but never add the scroll again); `now` is a viewport rect that needs the scroll.
+          cause = { selector: d.selector, from: docRect(c.was), to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
         } else {
           // Nothing that was there at start grew above the target; look for content inserted above it since
           // start (a banner, an ad slot): elements that were not there at start, now above its old top.
