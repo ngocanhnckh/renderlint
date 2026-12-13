@@ -67,6 +67,33 @@ test('an unsized cover inserted above a story names the moved content and cause'
   assert.ok(shift.details.cause.unsized);
 });
 
+test('a CSS-sized logo inside the grown container is not blamed as unsized media', async () => {
+  const res = await run('shift-css-image.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /#promo/);
+  assert.doesNotMatch(shift.message, /without width\/height/);
+  assert.equal(shift.details.cause.unsized, undefined);
+});
+
+test('a banner inserted directly above the content is named as newly inserted content', async () => {
+  const res = await run('shift-insert.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#list/);
+  assert.match(shift.message, /#banner/);
+  assert.match(shift.message, /inserted above/);
+  assert.ok(shift.details.cause.inserted);
+});
+
+test('a shift with nothing left to explain it reports the cause as unknown', async () => {
+  const res = await run('shift-unknown.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /could not be determined/);
+  assert.equal(shift.details.cause, null);
+});
+
 test('loading: false skips the pass', async () => {
   const res = await run('blank.html', { loading: false });
   assert.deepEqual(found(res), []);

@@ -10,7 +10,7 @@
 </main>
 <script>
 fetch('orders.json').then((r) => r.json()).then(() => {
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#2a5aa0"/></svg>';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500"><rect width="1200" height="1500" fill="#2a5aa0"/></svg>';
   document.getElementById('cover').innerHTML = '<img alt="Team photo" style="width:100%" src="data:image/svg+xml,' + encodeURIComponent(svg) + '">';
 });
 </script>
