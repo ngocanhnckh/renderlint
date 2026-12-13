@@ -231,6 +231,8 @@ export function formatGithub(result) {
 // <script type="application/json"> block. Quoted defect text (which may look
 // like markup or contain the literal words the content rules flag) is wrapped
 // in elements with data-renderlint-ignore so the report passes renderlint itself.
+// Screenshots are shown once per distinct file (figure#shot-N) and findings
+// link to them, so multi-scheme / multi-viewport runs still reference every shot.
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const escJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -277,9 +279,10 @@ th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line)
 th{color:var(--muted);font-weight:600}
 caption{text-align:left;color:var(--muted);padding-bottom:6px}
 ul#list{list-style:none;margin:0;padding:0;display:grid;gap:14px}
-li.f{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card)}
+li.f{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card);overflow-wrap:anywhere}
 li.f[hidden]{display:none}
 .f-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.f-head>*{min-width:0}
 .f-head code{font-size:1rem;background:none;padding:0}
 .sev{border-radius:6px;padding:2px 8px;font-size:.85rem;font-weight:600}
 .sev.error{background:var(--errbg);color:var(--err)}
@@ -371,7 +374,7 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
       pages: i.pages || [],
       fix: meta.fix || '',
       suggestion: i.details && i.details.suggestion ? `use ${i.details.suggestion} (currently ${i.details.fg} on ${i.details.bg})` : '',
-      markers: (i.markers || []).slice(0, 2),
+      markers: (i.markers || []).filter((m, idx, arr) => arr.findIndex((x) => x.screenshot === m.screenshot) === idx),
     };
   });
 
@@ -449,7 +452,7 @@ ${f.markers.length ? `<p class="f-shot">${f.markers.map((m) => { const s = shotR
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file: 'self'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(HTML_JS).digest('base64')}'; base-uri 'none'; form-action 'none">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file: 'self'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(HTML_JS).digest('base64')}'; base-uri 'none'; form-action 'none'">
 <title>renderlint report — ${stats.errors} error(s), ${stats.warnings} warning(s)</title>
 <style>${HTML_CSS}</style>
 </head>

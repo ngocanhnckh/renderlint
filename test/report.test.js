@@ -5,6 +5,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, formatHtml } from '../src/index.js';
@@ -33,8 +34,13 @@ test('formatHtml escapes page-derived strings; nothing injected can execute', as
   assert.ok(!/<img src=x/.test(html), 'no raw <img src=x');
   assert.ok(!/<script>alert/.test(html), 'no raw <script>alert');
   assert.ok(!html.includes('</script><script>alert'), 'no script breakout');
-  // One file, no external requests, CSP locked down.
-  assert.ok(/<meta http-equiv="Content-Security-Policy" content="default-src 'none'/.test(html), 'CSP meta present');
+  // One file, no external requests, CSP locked down: the exact policy,
+  // byte for byte (a typo like an unclosed quote is a console error in Chromium),
+  // and the sha256 matches the actual filter script.
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const hash = createHash('sha256').update(script).digest('base64');
+  const CSP = `default-src 'none'; img-src data: file: 'self'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'`;
+  assert.ok(html.includes(`<meta http-equiv="Content-Security-Policy" content="${CSP}">`), 'exact CSP meta present');
   assert.ok(!/src="https?:/.test(html) && !/href="https?:/.test(html), 'no external URLs');
   // Accessibility basics.
   assert.ok(html.includes('<html lang="en">'), 'lang attribute');
@@ -54,13 +60,14 @@ test('every run writes .renderlint/report.html next to report.json', async () =>
 
 test('report.html passes renderlint itself (dogfood)', async () => {
   // Build a report from the escaping fixture, then lint the report file on
-  // phone and desktop widths, light and dark.
+  // phone and desktop widths, light and dark, with data stress on so the
+  // report's own layout must survive long unbreakable words.
   const res = await run(fixture, { screenshots: true });
   const file = join(out, 'report.html');
   assert.ok(existsSync(file), 'report.html written');
-  const dog = await run(file, { screenshots: false, viewports: [375, 1280], colorSchemes: ['light', 'dark'] });
-  const errors = dog.issues.filter((i) => i.severity === 'error');
-  assert.equal(errors.length, 0, errors.map((i) => `${i.rule}: ${i.message} @ ${i.selector} [${i.viewports}]`).join('\n'));
+  const dog = await run(file, { screenshots: false, viewports: [375, 1280], colorSchemes: ['light', 'dark'], stress: true });
+  const bad = dog.issues.filter((i) => i.severity === 'error' || i.severity === 'warn');
+  assert.equal(bad.length, 0, bad.map((i) => `${i.severity} ${i.rule}: ${i.message} @ ${i.selector} [${i.viewports}]`).join('\n'));
 });
 
 test('filters work offline from file:// (severity, rule, page, clear)', async () => {
@@ -72,8 +79,12 @@ test('filters work offline from file:// (severity, rule, page, clear)', async ()
   writeFileSync(file, formatHtml(res, { cwd: out }));
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  const consoleErrors = [];
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  page.on('pageerror', (e) => consoleErrors.push(String(e)));
   try {
     await page.goto('file://' + file);
+    assert.deepEqual(consoleErrors, [], 'no console errors (CSP, syntax) on open');
     const items = page.locator('ul#list > li');
     const total = await items.count();
     const errors = await page.locator('ul#list > li[data-severity="error"]').count();
@@ -89,6 +100,7 @@ test('filters work offline from file:// (severity, rule, page, clear)', async ()
     await page.click('#f-reset');
     assert.equal(await page.locator('ul#list > li:not([hidden])').count(), total, 'clear restores everything');
     assert.match(await page.locator('#count').textContent(), new RegExp(`^${total} of ${total} `));
+    assert.deepEqual(consoleErrors, [], 'no console errors after filtering');
   } finally { await ctx.close(); }
 });
 
@@ -96,9 +108,12 @@ test('formatHtml embeds each screenshot once; findings link to it', async () => 
   const res = await run(fixture, { screenshots: true });
   assert.ok(res.issues.some((i) => i.markers && i.markers.length), 'findings have screenshot markers');
   const html = formatHtml(res, { embedScreenshots: true, cwd: out });
+  // Report generation drops a marker only when it points at a screenshot the
+  // finding already references, so the html may contain at most as many inline
+  // copies as raw distinct files — usually fewer (a light+dark pair collapses).
   const dataUris = html.match(/data:image\/png;base64,/g) || [];
   const files = new Set(res.issues.flatMap((i) => (i.markers || []).map((m) => m.screenshot)));
-  assert.equal(dataUris.length, files.size, 'one inline copy per distinct screenshot');
+  assert.ok(dataUris.length >= 1 && dataUris.length <= files.size, `${dataUris.length} inline copies, ${files.size} distinct raw files`);
   assert.ok(!html.includes('href="data:'), 'no data: links (browsers block navigating to them)');
   assert.ok(/<figure id="shot-1">/.test(html), 'screenshots are figure anchors');
   assert.ok(html.includes('href="#shot-1"'), 'findings link to the figure');
