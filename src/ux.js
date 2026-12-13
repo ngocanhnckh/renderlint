@@ -86,8 +86,9 @@ async function fillForm(page) {
   return fields.length;
 }
 
-// The "throttling unavailable" note is logged once per process, not per page × viewport.
+// The "throttling unavailable" note is logged once per check() run, not per page × viewport.
 let throttleUnavailable = false;
+export function resetThrottleNote() { throttleUnavailable = false; }
 
 export async function uxPass(page, args) {
   const { config, log = () => {} } = args;

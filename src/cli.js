@@ -42,7 +42,8 @@ Options
   --no-loading           don't reload pages with their API requests held to check loading states
   --ux                   deep UX pass: click every kind of button, tab, link and form (test data) on each page and
                          check how it responds: feedback, freezes over 500ms, failed requests, double submits
-  --cpu-throttle <rate>  slow CPU for --ux performance checks on phone widths (1–20; 4 matches Lighthouse mobile)
+  --cpu-throttle <rate>  slow CPU for --ux performance checks on phone widths (1–20; 4 matches Lighthouse mobile);
+                         the whole UX pass runs throttled, page load and every action check
   --cdp <url>            use a running Chromium over CDP (http://host:9222) instead of launching one; or RENDERLINT_CDP
   --concurrency <n>      browser contexts (page × viewport × color scheme) checked at once
   --dedupe template|off  share checks between pages that render alike (default: identical renderings only)
@@ -118,14 +119,19 @@ export async function main(argv) {
     ...(values['per-route'] || values['min-coverage'] || values['coverage-baseline'] ? { coverage: { perRoute: values['per-route'] ? +values['per-route'] : undefined, min: values['min-coverage'] ? +values['min-coverage'] : undefined, baseline: values['coverage-baseline'] } } : {}),
   };
   const format = values.json ? 'json' : values.format || 'pretty';
-  if (values['cpu-throttle'] === true) { process.stderr.write('renderlint: --cpu-throttle needs a rate from 1 to 20 (e.g. --cpu-throttle 4).\n'); return 2; }
-  if (values['cpu-throttle'] && !values.ux) console.warn('renderlint: --cpu-throttle applies to the --ux performance checks; without --ux it does nothing.');
+  const cpuThrottleRaw = values['cpu-throttle'];
+  // strict:false lets "--cpu-throttle --ux" take "--ux" as the rate: reject flags and a bare value here.
+  if (cpuThrottleRaw !== undefined && (cpuThrottleRaw === true || String(cpuThrottleRaw).startsWith('-'))) {
+    process.stderr.write('renderlint: --cpu-throttle needs a rate from 1 to 20 (e.g. --cpu-throttle 4).\n');
+    return 2;
+  }
+  const cpuThrottleCli = cpuThrottleRaw !== undefined && cpuThrottleRaw !== true;
   const quiet = values.quiet || format !== 'pretty';
   const log = quiet ? () => {} : (m) => process.stderr.write('\x1b[2m' + m + '\x1b[0m\n');
   const { check, formatPretty, formatMarkdown, formatGithub } = await import('./index.js');
   let result;
   try {
-    result = await check({ writeBaseline: cmd === 'baseline', targets: cmd === 'storybook' ? [] : positionals, storybook: cmd === 'storybook' ? { target: positionals[0], globals: values.globals, stories: values.stories ? values.stories.split(',') : undefined } : undefined, config, configFile: values.config, scan: values['no-scan'] ? false : undefined, log: values.verbose || !quiet ? log : () => {} });
+    result = await check({ writeBaseline: cmd === 'baseline', targets: cmd === 'storybook' ? [] : positionals, storybook: cmd === 'storybook' ? { target: positionals[0], globals: values.globals, stories: values.stories ? values.stories.split(',') : undefined } : undefined, config, configFile: values.config, scan: values['no-scan'] ? false : undefined, log: values.verbose || !quiet ? log : () => {}, cpuThrottleCli });
   } catch (e) {
     process.stderr.write('\n' + (e && e.message || e) + '\n');
     return 2;
