@@ -292,20 +292,28 @@ const LAYOUT_SHIFT = (action) => {
     const windowEnd = windowEntries.length ? windowEntries[windowEntries.length - 1].startTime : 0;
     // An <img>/<video>/<iframe> whose height comes from the intrinsic size, not CSS. Width/height
     // attributes or an aspect-ratio mean the space is reserved, and so does a specified CSS height.
-    // A rendered element's computed height is always in px, so the specified value is read from a
-    // display:none clone, where it stays as given ('auto' vs '300px'; display:none keeps every
-    // CSS rule but inheritance, and inheritable properties never size a replaced element's box).
+    // Probed with a temporary inline `contain: size !important`: with a specified CSS height the box
+    // keeps it (1px and 1000px contain-intrinsic-size give the same rendered height); without one the
+    // intrinsic size wins and the box follows it. No clone, so positional selectors (:first-child,
+    // :only-child) still match, iframe/video sources are not re-requested, and no duplicate ids show.
     const unsizedMedia = (media) => {
       if (!media || media.hasAttribute('width') || media.hasAttribute('height')) return false;
       const style = getComputedStyle(media);
       if (style.aspectRatio && style.aspectRatio !== 'auto') return false;
-      const clone = media.cloneNode();
-      clone.style.display = 'none';
-      (media.parentElement || document.body).appendChild(clone);
-      let height = 'auto';
-      try { height = getComputedStyle(clone).height; } catch (e) { /* treated as auto */ }
-      clone.remove();
-      return height === 'auto';
+      const keep = media.getAttribute('style');
+      const w = media.getBoundingClientRect().width;
+      let sized = false;
+      try {
+        media.style.setProperty('contain', 'size', 'important');
+        media.style.setProperty('contain-intrinsic-size', `${Math.round(w)}px 1px`, 'important');
+        const h1 = media.getBoundingClientRect().height;
+        media.style.setProperty('contain-intrinsic-size', `${Math.round(w)}px 1000px`, 'important');
+        const h2 = media.getBoundingClientRect().height;
+        const rendered = media.getBoundingClientRect().height;
+        sized = Math.abs(h1 - h2) <= 1 && Math.abs(h1 - rendered) <= 1;
+      } catch (e) { /* treated as unsized */ }
+      if (keep === null) media.removeAttribute('style'); else media.setAttribute('style', keep);
+      return !sized;
     };
     // Not part of the flow above the moved content: out-of-flow boxes (a fixed toast, an absolute
     // overlay, a sticky bar) cannot push anything down, so they are never the cause.
@@ -323,6 +331,7 @@ const LAYOUT_SHIFT = (action) => {
     for (const e of windowEntries) for (const s of e.sources || []) {
       if (!s.node || s.node.nodeType !== 1 || !s.node.isConnected) continue;
       const distance = Math.abs((s.currentRect && s.currentRect.y || 0) - (s.previousRect && s.previousRect.y || 0)) + Math.abs((s.currentRect && s.currentRect.x || 0) - (s.previousRect && s.previousRect.x || 0));
+      if (!s.previousRect || !s.currentRect || (!s.currentRect.width && !s.currentRect.height)) continue; // appeared off screen
       const old = moved.get(s.node);
       if (!old || distance > old.distance) moved.set(s.node, { node: s.node, from: rect(s.previousRect), to: rect(s.currentRect), distance });
     }
@@ -359,8 +368,8 @@ const LAYOUT_SHIFT = (action) => {
             const mediaGrew = mw ? mr.height - mw.h : mr.height;
             if (mediaGrew >= c.grew * 0.5 && unsizedMedia(media)) unsized = true;
           }
-          // `was` is already in document coords; `now` is a viewport rect that needs the scroll.
-          cause = { selector: d.selector, from: rect(c.was), to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
+          // `was` and the from-rect are already in document coords; `now` is a viewport rect that needs the scroll.
+          cause = { selector: d.selector, from: { ...c.was }, to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
         } else {
           // Nothing that was there at start grew above the target; look for content inserted above it since
           // start (a banner, an ad slot): elements that were not there at start, now above its old top.
@@ -379,7 +388,9 @@ const LAYOUT_SHIFT = (action) => {
             const d = window.__renderlint.describe(el);
             const r = el.getBoundingClientRect();
             const media = el.matches('img,video,iframe') ? el : el.querySelector('img,video,iframe');
-            cause = { selector: d.selector, inserted: true, from: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: 0 }, to: rect(r), ...(media && unsizedMedia(media) ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
+            // `r` is a viewport rect; from/to are document coords like every other finding's rect.
+            const to = rect(r);
+            cause = { selector: d.selector, inserted: true, from: { x: to.x, y: to.y, w: to.w, h: 0 }, to, ...(media && unsizedMedia(media) ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
           }
         }
       }
@@ -392,7 +403,8 @@ const LAYOUT_SHIFT = (action) => {
       // not a different family that starts the same ('Interstate' is not 'Inter')
       const families = target && target.node.isConnected ? (getComputedStyle(target.node).fontFamily || '').toLowerCase().split(',').map((f) => f.trim().replace(/^["']|["']$/g, '')) : [];
       const family = state.fontFaces.find((f) => f && families.includes(f));
-      if (near && (!target || !state.fontFaces.length || family)) cause = { font: true, ...(family ? { family } : {}) };
+      // a moved element but no matched loaded family (every @font-face failed or is unused) is not a font shift
+      if (near && (family || (!target && state.fontFaces.length))) cause = { font: true, ...(family ? { family } : {}) };
     }
     return { shifted, cause };
   }

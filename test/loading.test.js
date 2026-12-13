@@ -126,9 +126,35 @@ test('an unsized image whose rendered height is an integer is still named', asyn
   assert.ok(shift.details.cause.unsized);
 });
 
+test('a CSS height behind a positional selector (:first-child) is not blamed as unsized media', async () => {
+  const res = await run('shift-firstchild.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /#cover/);
+  assert.doesNotMatch(shift.message, /without width\/height/);
+  assert.equal(shift.details.cause.unsized, undefined);
+});
+
 test('loading: false skips the pass', async () => {
   const res = await run('blank.html', { loading: false });
   assert.deepEqual(found(res), []);
+});
+
+test('on a scrolled page every reported rect is in document coordinates', async () => {
+  const res = await run('shift-scroll.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#list/);
+  const list = shift.details.shifted.find((s) => /#list/.test(s.selector));
+  assert.ok(list, dump(res));
+  // the list sat ~715px down the document before the data (600px intro + the card above it),
+  // not 1215 (scroll added twice) and not 215 (viewport coords)
+  assert.ok(list.from.y >= 700 && list.from.y <= 730, JSON.stringify(list));
+  // the distance moved is in the same (document) space as the cause's growth (the 394px card +
+  // padding/border, plus its collapsed margin), and the cause's from/to stay one continuous box
+  assert.ok(list.to.y - list.from.y >= shift.details.cause.grew, JSON.stringify(shift.details.cause));
+  assert.ok(list.to.y - list.from.y - shift.details.cause.grew <= 24, JSON.stringify(shift.details.cause));
+  assert.ok(Math.abs(shift.details.cause.from.y + shift.details.cause.grew - shift.details.cause.to.y - shift.details.cause.to.h) <= 1, JSON.stringify(shift.details.cause));
 });
 
 test('--ux: each kind of action is clicked and judged', async () => {
