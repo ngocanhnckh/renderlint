@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="unsized-image,image-resolution"><title>Images sized by common CSS patterns</title>
+<style>img{max-width:100%;height:auto}</style><style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:900px}
+.row{display:flex;height:200px;gap:8px;max-width:100%;overflow:hidden}.row img{width:300px;max-width:100%;object-fit:cover}
+.grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,300px);grid-template-rows:200px;height:200px}.grid img{width:100%;height:100%;object-fit:cover}
+.gridnoh{display:grid;grid-template-columns:minmax(0,300px);grid-template-rows:200px}.gridnoh img{width:100%;height:100%;object-fit:cover}
+.wrap{height:300px;width:400px;max-width:100%}.wrap img{width:100%;height:100%;object-fit:cover}
+.thumb{width:200px;height:200px;object-fit:cover}
+.avatar{width:96px;height:96px;border-radius:50%}
+.logo{height:40px;width:auto}
+.ar{aspect-ratio:16/9;width:100%}.ar img{width:100%;height:100%;object-fit:cover}
+.yt{position:relative;padding-top:56.25%;height:0}.yt iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}
+.ytar{aspect-ratio:16/9;width:100%}.ytar iframe{width:100%;height:100%;border:0}
+.card{width:300px;max-width:100%}.card .media{height:180px;overflow:hidden}.card .media img{width:100%}
+.nest{width:300px; img{width:100%;height:180px;object-fit:cover}}
+.gallery img:not(.wide){width:300px;height:200px;object-fit:cover}
+.hero img{width:100%;height:300px;object-fit:cover}
+.w-full{width:100%}@media (min-width:640px){.sm\:h-40{height:10rem}.sm\:object-cover{object-fit:cover}}
+.abs-wrap{position:relative;width:300px;height:200px;max-width:100%}.abs-wrap :is(img){position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+</style>
+</head><body><h1>Sized by common patterns</h1>
+<!-- a flex row with a fixed height stretches the item to the row height -->
+<div class="row"><img id="flexrow" src="photo-400x300.png" alt="a"><img src="photo-400x300.png" alt="b" width="300" height="200" style="max-width:100%;height:auto"></div>
+<!-- grid rows/tracks fix the height even without the later generic reset winning -->
+<div class="grid"><img id="gridfixed" src="photo-400x300.png" alt="c"><img id="gridfixed2" src="photo-400x300.png" alt="d"></div>
+<div class="gridnoh"><img id="gridtracks" src="photo-400x300.png" alt="c2"></div>
+<div class="wrap"><img id="h100" src="photo-400x300.png" alt="e"></div>
+<img id="thumb" class="thumb" src="photo-400x300.png" alt="f">
+<div style="position:relative;width:100%;aspect-ratio:16/9"><img id="nextfill" alt="g" data-nimg="fill" src="team-1600x1200.png" style="position:absolute;height:100%;width:100%;left:0;top:0;right:0;bottom:0;object-fit:cover;color:transparent"></div>
+<picture><source srcset="banner-1200x600.png" width="1200" height="600" type="image/png"><img id="picsrcattrs" src="banner-1200x600.png" alt="h" style="width:100%"></picture>
+<img id="avatar" class="avatar" src="photo-96x96.png" alt="i">
+<header><img id="logo" class="logo" src="photo-300x100.png" alt="logo"></header>
+<header><img id="logoattrh" height="40" src="logo-900x300.png" alt="logo2" style="width:auto"></header>
+<img id="svgunsized" src="cover.svg" alt="j" style="width:100%">
+<img id="svgcssh" src="cover.svg" alt="k" style="height:64px">
+<details><summary>More</summary><img id="indetails" src="photo-400x300.png" alt="l" style="width:100%"></details>
+<div style="display:none"><img src="photo-400x300.png" alt="m" style="width:100%"></div>
+<div class="ar"><img id="arparent" src="photo-400x300.png" alt="n"></div>
+<div class="yt"><iframe id="ytpad" src="about:blank" title="video"></iframe></div>
+<div class="ytar"><iframe id="ytar" src="about:blank" title="video2"></iframe></div>
+<iframe id="iframebare" src="about:blank" title="map" style="width:100%"></iframe>
+<iframe id="iframeattrs" src="about:blank" title="map2" width="600" height="300"></iframe>
+<video id="videoposter" poster="photo-800x600.png" controls style="width:100%"></video>
+<video id="videoposterattrs" poster="photo-800x600.png" controls width="300" height="225"></video>
+<div class="card"><div class="media"><img id="cardclip" src="photo-400x300.png" alt="o"></div></div>
+<div class="nest"><img id="nested" src="photo-400x300.png" alt="p"></div>
+<div class="gallery"><img id="notsel" src="photo-400x300.png" alt="q"></div>
+<div class="hero"><img id="specificity" src="team-1600x1200.png" alt="r"></div>
+<img id="tailwind" class="w-full sm:h-40 sm:object-cover" src="team-1600x1200.png" alt="s">
+<div class="abs-wrap"><img id="isabs" src="photo-400x300.png" alt="t"></div>
+<img id="heightattronly" height="200" src="hero-2400x1600.png" alt="u" style="width:100%;height:auto">
+<img id="lqipabs" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAIAAABr+ngCAAAAF0lEQVR4nGPIy2siGzGMah7VPKqZypoBFZKaOLg3DiwAAAAASUVORK5CYII=" alt="" style="width:100%" class="lazyload" data-src="team-1600x1200.png">
+</body></html>

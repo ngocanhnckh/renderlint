@@ -5,8 +5,9 @@
      then pushes the article down (Lighthouse: unsized-images). -->
 <img id="cover" src="cover.svg" alt="Our team at the offsite" style="width:100%">
 <p>We cut our release cycle from two weeks to two days. Here is what changed.</p>
-<!-- image-resolution: a 40x30 image stretched to 400x300 CSS px (20x the pixels it has at DPR 2): visibly blurry
-     (Lighthouse: image-size-responsive). -->
+<!-- image-resolution: a 40x30 image stretched to 400x300 CSS px (10x the pixels it has at DPR 1): visibly blurry
+     (Lighthouse: image-size-responsive). #chart uses presentational attrs; #chartcss is the same defect with CSS sizing. -->
 <div style="overflow:hidden"><img id="chart" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="Deploys per week" width="400" height="300">
 </div>
+<div style="overflow:hidden"><img id="chartcss" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="PRs merged per week" style="width:400px;height:300px"></div>
 </body></html>

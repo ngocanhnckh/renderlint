@@ -108,7 +108,7 @@ export const RULES = {
   'image-resolution': {
     severity: 'warn',
     category: 'content',
-    summary: 'A raster image is displayed substantially larger than its source pixels, so it can look blurry on high-density screens.',
+    summary: 'A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run\'s pixel density, 1x by default).',
     fix: 'Serve a larger image, preferably with responsive srcset width candidates sized for the rendered box.',
   },
   'image-distortion': {
