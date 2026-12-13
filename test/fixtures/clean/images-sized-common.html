@@ -43,4 +43,11 @@
 <div class="gallery"><img id="notsel" src="photo-400x300.png" alt="q"></div>
 <div class="hero"><img id="specificity" src="team-1600x1200.png" alt="r"></div>
 <div class="abs-wrap"><img id="isabs" src="photo-400x300.png" alt="t"></div>
+<!-- siblings BESIDE the media (not below it) must not count as pushable content -->
+<!-- logo exactly filling a fixed-height flex header, nav beside it -->
+<header style="height:75px;display:flex;align-items:center"><img id="h_logo_fill" src="photo-400x300.png" alt="u" style="width:100px"><nav><a href="#">One</a> <a href="#">Two</a></nav></header>
+<!-- fixed-height horizontal carousel: items fill the height, items sit beside each other -->
+<div style="display:flex;height:225px;overflow-x:auto;align-items:flex-start;gap:8px"><img id="car1" src="photo-400x300.png" alt="v" style="width:300px;flex:none"><img id="car2" src="photo-400x300.png" alt="w" style="width:300px;flex:none"></div>
+<!-- float filling a fixed-height box, text wrapping beside it -->
+<div style="height:150px"><img id="float_img" src="photo-400x300.png" alt="x" style="width:200px;float:left"><p>Wrapped text beside a float.</p></div>
 </body></html>

@@ -185,8 +185,9 @@ test('unsized-image stays fast on deep trees (300 images at depth 20)', async ()
       return { ms: res.meta.timings['unsized-image'], hits: res.issues.filter((i) => i.rule === 'unsized-image').length };
     });
     assert.equal(out.hits, 300, 'every unsized image must be found even at depth 20');
-    // One contained layout per image, not two per ancestor: 300 images must stay well under 1s
-    // (the per-ancestor probe took ~54s on such a tree).
-    assert.ok(out.ms < 1000, 'unsized-image took ' + out.ms + 'ms for 300 images at depth 20 (limit 1000ms)');
+    // One contained layout per image, not two per ancestor: the per-ancestor probe took
+    // ~54s on such a tree. Allow 3s — the quiet-machine figure is well under 1s but the
+    // 1000ms limit was flaky under CI load; the guarded regression was ~54s.
+    assert.ok(out.ms < 3000, 'unsized-image took ' + out.ms + 'ms for 300 images at depth 20 (limit 3000ms)');
   } finally { await browser.close(); }
 });

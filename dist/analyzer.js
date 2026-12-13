@@ -1787,16 +1787,29 @@ function cappedByAncestor(probe) {
 
 // Any in-flow content after the media, inside the cap, that loading pushes
 // down? Walk the media's chain up to the cap: a later sibling at any level is
-// pushed when the media's height grows. Text counts too (an anonymous box
-// shifts like an element); absolutely-positioned boxes do not.
+// pushed when the media's height grows — but only if it sits geometrically
+// below the media's bottom edge. Siblings beside the media (a flex row's next
+// item, a grid column, text wrapping a float) share its vertical span and are
+// not pushed down. Text counts too (an anonymous box shifts like an element,
+// so measure it with a Range rect); absolutely-positioned boxes do not.
 function pushableBelow(el, cap) {
+  const bottom = el.getBoundingClientRect().bottom - 1;
   for (let n = el; n && n !== cap; n = RL.parentOf(n)) {
     for (let sib = n.nextSibling; sib; sib = sib.nextSibling) {
-      if (sib.nodeType === 3) { if (sib.textContent.trim()) return true; continue; }
+      if (sib.nodeType === 3) {
+        if (sib.textContent.trim()) {
+          const rg = document.createRange();
+          rg.selectNodeContents(sib);
+          const rr = rg.getBoundingClientRect();
+          if (rr.height > 0 && rr.top >= bottom) return true;
+        }
+        continue;
+      }
       if (sib.nodeType !== 1) continue;
       const s = RL.cs(sib);
       if (s.display === 'none' || s.position === 'absolute' || s.position === 'fixed') continue;
-      if (sib.getBoundingClientRect().height > 0) return true;
+      const sr = sib.getBoundingClientRect();
+      if (sr.height > 0 && sr.top >= bottom) return true;
     }
   }
   return false;
