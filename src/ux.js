@@ -37,21 +37,18 @@ const SUBMIT_LABEL = /\b(save|submit|send|pay|purchase|checkout|check out|place 
 const DESTRUCTIVE_LABEL = /\b(delete|remove|destroy|erase|wipe|deactivate|disable account|close account|unsubscribe|revoke|cancel (subscription|plan|order|account|membership)|refund|reset)\b/i;
 const secs = (ms) => (ms / 1000).toFixed(1).replace(/\.0$/, '') + 's';
 
-// bfcache: reasons the harness or the browser itself reports, never the page's fault (the headless
-// shell can't restore at all and says so with these; routing/CDP/request-control never leaked in
-// probes). No-store main-resource reasons are not here: with the page's own no-store + cookie change,
-// Chrome reports only CacheControlNoStoreCookieModified, the one reason below that IS reported.
-const BFCACHE_SKIP = /^(Circumstantial|BrowsingInstanceNotSwapped|BackForwardCacheDisabled|BackForwardCacheDisabledForDelegate|BackForwardCacheDisabledByCommandLine|NotMainFrame|.*Extension.*|GrantedMediaStreamAccess|WebView.*|ContentIsolated)/i;
-// The only reason reported: the one that blocks restoration in a current full Chrome, not just in the
-// headless shell, and that the page itself causes. Measured (headless Chromium shell 156, full Chrome
-// 159, navigate away and back): full Chrome restores pages with an unload handler, WebSocket,
-// BroadcastChannel, IndexedDB, Web Locks, SharedWorker, RTCPeerConnection, an in-flight request, or
-// plain Cache-Control: no-store; only a no-store page that also changes cookies stays out of the cache
-// (as CacheControlNoStoreCookieModified), and the shell reports it too.
+// The only bfcache reason reported: the one that blocks restoration in a current full Chrome, not
+// just in the headless shell, and that the page itself causes. Measured (headless Chromium shell 156,
+// full Chrome 159, navigate away and back): full Chrome restores pages with an unload handler,
+// WebSocket, BroadcastChannel, IndexedDB, Web Locks, SharedWorker, RTCPeerConnection, an in-flight
+// request, or plain Cache-Control: no-store; only a no-store page that also changes cookies stays out
+// of the cache (as CacheControlNoStoreCookieModified), and the shell reports it too. Harness or
+// browser-reported reasons (BackForwardCacheDisabledByCommandLine, Circumstantial, …) never reach the
+// report: the exact match below already excludes them.
 const BFCACHE_REPORT = /^CacheControlNoStore(?:HTTPOnly)?CookieModified$/i;
 const BFCACHE_ADVICE = [
-  [/^CacheControlNoStoreHTTPOnlyCookieModified$/i, 'the page is served with `Cache-Control: no-store` and the server sets or changes an HTTP-only cookie (Set-Cookie) on page views. Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view'],
-  [/^CacheControlNoStoreCookieModified$/i, 'the page is served with `Cache-Control: no-store` and it sets or changes a cookie (document.cookie, or Set-Cookie with the page). Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view'],
+  [/^CacheControlNoStoreHTTPOnlyCookieModified$/i, 'the page is served with `Cache-Control: no-store` and the server sets or changes an HTTP-only cookie (Set-Cookie) on page views. Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
+  [/^CacheControlNoStoreCookieModified$/i, 'the page is served with `Cache-Control: no-store` and it sets or changes a cookie (document.cookie, or Set-Cookie with the page). Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
 ];
 
 // The bfcache check: navigate away and back, and read why Chrome couldn't restore the page from the
@@ -85,9 +82,10 @@ async function checkBfcache(page, { url, config, on, origin, log, issues }) {
   const last = explanations[explanations.length - 1];
   if (!last) return; // the page restored fine, or nothing was reported
   const list = (last.notRestoredExplanations || []).map((x) => ({ type: x.type, reason: x.reason }));
-  const actionable = list.filter((x) => BFCACHE_REPORT.test(x.reason) && !BFCACHE_SKIP.test(x.reason) && !BFCACHE_SKIP.test(x.type));
+  const actionable = list.filter((x) => BFCACHE_REPORT.test(x.reason));
   if (!actionable.length) return;
-  const advice = (r) => (BFCACHE_ADVICE.find(([re]) => re.test(r)) || [null, `Chrome reports "${r}"`] )[1];
+  // both regexes in BFCACHE_ADVICE are strict subsets of BFCACHE_REPORT, so one always matches
+  const advice = (r) => BFCACHE_ADVICE.find(([re]) => re.test(r))[1];
   const parts = actionable.map((x) => advice(x.reason));
   const uniq = [...new Set(parts)];
   issues.push({ rule: 'bfcache', severity: 'warn', selector: 'body',
@@ -181,7 +179,8 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
     }
   }
 
-  // ---- the page's back/forward cache: navigate away and back before any routing (routing turns the HTTP cache off)
+  // ---- the page's back/forward cache: navigate away and back before requestControl below starts routing
+  // requests (routing turns the HTTP cache off); other routing (runner.js page.route) may already be active
   await checkBfcache(page, { url, config, on, origin, log, issues });
 
   const ctl = await requestControl(page, { mockMutations: !allowWrites, mockIf: allowWrites ? null : (u) => looksDestructive(u) });

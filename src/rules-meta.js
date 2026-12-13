@@ -343,7 +343,7 @@ export const RULES = {
     severity: 'warn',
     category: 'ux',
     summary: 'Back reloads the page instead of restoring it from the browser\'s back/forward cache: the user waits for a full reload and loses their scroll position, filters and form state. Checked by `--ux`: it navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache). Only the blocker a current Chrome really acts on is reported: the page is sent with `Cache-Control: no-store` and changes a cookie on every view (Chrome\'s `CacheControlNoStoreCookieModified`). Reasons that don\'t keep a current Chrome out of the cache (an `unload` handler, `no-store` alone, open connections) and reasons outside the page\'s control (the test environment itself) are not reported.',
-    fix: 'Serve the HTML without `Cache-Control: no-store` where you can (`no-cache` still revalidates on every load, so nothing goes stale), and don\'t set or change cookies on every page view: set the cookie once (on login) instead of refreshing it on each visit. If the page must stay `no-store` (sensitive data), the reload on Back is the price of that guarantee.',
+    fix: 'Serve the HTML without `Cache-Control: no-store` where you can (`no-cache` still revalidates on every load, so nothing goes stale), and don\'t set or change cookies on every page view: set the cookie once (on login) instead of refreshing it on each visit. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything. If the page must stay `no-store` (sensitive data), the reload on Back is the price of that guarantee.',
   },
   'popup-obscured': {
     severity: 'error',

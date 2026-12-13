@@ -145,14 +145,8 @@ test('--ux: Back reloads instead of restoring from the back/forward cache: bfcac
   // The blocker a current Chrome really acts on (headless shell and full Chrome alike, measured on
   // Chromium 156/159): the page is served with Cache-Control: no-store AND changes a cookie on every
   // view (CacheControlNoStoreCookieModified). A no-store page that doesn't touch cookies restores fine,
-  // and so does a page that touches cookies without no-store. renderlint's static server doesn't send
-  // no-store for HTML, so the defect page is served with it from this tiny server, as a real site would.
-  const noStore = createServer((req, res) => {
-    const f = req.url === '/_style.css' ? '_style.css' : 'bfcache.html';
-    res.writeHead(200, { 'content-type': f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...(f.endsWith('.html') ? { 'cache-control': 'no-store' } : {}) });
-    res.end(readFileSync(join(dir, f)));
-  });
-  await new Promise((r) => noStore.listen(0, '127.0.0.1', r));
+  // and so does a page that touches cookies without no-store.
+  const noStore = await noStoreServer();
   try {
     const bad = await run(`http://127.0.0.1:${noStore.address().port}/`, { ux: true, viewports: [1280] });
     const b = found(bad).filter((i) => i.rule === 'bfcache');
@@ -177,14 +171,9 @@ test('--ux: the bfcache check with a full Chrome as well (RENDERLINT_CHROME set)
   // to run this; with only the bundled headless shell there is nothing extra to check, so it skips.
   const exe = process.env.RENDERLINT_CHROME;
   if (!exe || !existsSync(exe)) return t.skip('needs RENDERLINT_CHROME=<full Chrome binary> (the bundled headless shell never restores, so it cannot distinguish)');
-  if (await isShellOnly(exe)) return t.skip('RENDERLINT_CHROME points at a headless shell, not a full Chrome');
+  if (!(await restoresFromBfcache(exe))) return t.skip('RENDERLINT_CHROME never restores from the back/forward cache (a headless shell, or the cache is disabled)');
   const b = await launchBrowser({ executablePath: exe });
-  const noStore = createServer((req, res) => {
-    const f = req.url === '/_style.css' ? '_style.css' : 'bfcache.html';
-    res.writeHead(200, { 'content-type': f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...(f.endsWith('.html') ? { 'cache-control': 'no-store' } : {}) });
-    res.end(readFileSync(join(dir, f)));
-  });
-  await new Promise((r) => noStore.listen(0, '127.0.0.1', r));
+  const noStore = await noStoreServer();
   try {
     const res = await check({ targets: [`http://127.0.0.1:${noStore.address().port}/`], browser: b, scan: false, configFile: false, cwd: join(here, '.tmp'),
       config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [1280], colorSchemes: ['light'], sweep: false, stress: false, ux: true } });
@@ -197,10 +186,35 @@ test('--ux: the bfcache check with a full Chrome as well (RENDERLINT_CHROME set)
   } finally { noStore.close(); await b.close(); }
 });
 
-// A full Chrome answers about:version with a product name; the headless shell identifies as HeadlessChrome.
-async function isShellOnly(exe) {
+// renderlint's static server doesn't send no-store for HTML, so the defect page is served with it
+// from this tiny server, as a real site would.
+async function noStoreServer() {
+  const server = createServer((req, res) => {
+    const f = req.url === '/_style.css' ? '_style.css' : 'bfcache.html';
+    res.writeHead(200, { 'content-type': f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...(f.endsWith('.html') ? { 'cache-control': 'no-store' } : {}) });
+    res.end(readFileSync(join(dir, f)));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return server;
+}
+
+// The capability the full-Chrome test needs: the browser restores a plain page from the back/forward
+// cache (the headless shell never does; version string and UA are identical for the shell and full
+// Chrome, so detect the capability instead). A plain page over http, away to a data: page and back:
+// restored is pageshow.persisted; a full reload loses the window property.
+async function restoresFromBfcache(exe) {
+  const plain = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>plain</title>ok'); });
+  await new Promise((r) => plain.listen(0, '127.0.0.1', r));
   const b = await launchBrowser({ executablePath: exe });
-  try { return /Headless/i.test(await b.version()); } finally { await b.close(); }
+  try {
+    const page = await (await b.newContext()).newPage();
+    await page.goto(`http://127.0.0.1:${plain.address().port}/`);
+    await page.evaluate(() => { window.__persisted = null; addEventListener('pageshow', (e) => { window.__persisted = e.persisted; }); });
+    await page.goto('data:text/html,<title>away</title>', { waitUntil: 'commit' }).catch(() => {});
+    await page.goBack({ waitUntil: 'commit', timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    return (await page.evaluate(() => window.__persisted).catch(() => null)) === true;
+  } catch { return false; } finally { await b.close().catch(() => {}); plain.close(); }
 }
 
 test('--ux: a filter dropdown that refetches with no sign of it: action-feedback', async () => {
