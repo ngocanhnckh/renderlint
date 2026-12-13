@@ -42,6 +42,7 @@ Options
   --no-loading           don't reload pages with their API requests held to check loading states
   --ux                   deep UX pass: click every kind of button, tab, link and form (test data) on each page and
                          check how it responds: feedback, freezes over 500ms, failed requests, double submits
+  --cpu-throttle <rate>  slow CPU for --ux performance checks on phone widths (1–20; 4 matches Lighthouse mobile)
   --cdp <url>            use a running Chromium over CDP (http://host:9222) instead of launching one; or RENDERLINT_CDP
   --concurrency <n>      browser contexts (page × viewport × color scheme) checked at once
   --dedupe template|off  share checks between pages that render alike (default: identical renderings only)
@@ -86,7 +87,7 @@ export async function main(argv) {
       'no-screenshots': { type: 'boolean' }, 'no-stress': { type: 'boolean' }, 'no-scan': { type: 'boolean' }, config: { type: 'string' }, quiet: { type: 'boolean', short: 'q' },
       verbose: { type: 'boolean' }, 'max-per-rule': { type: 'string' }, out: { type: 'string' },
       globals: { type: 'string', multiple: true }, stories: { type: 'string' },
-      sweep: { type: 'string' }, 'no-sweep': { type: 'boolean' }, 'no-stress-data': { type: 'boolean' }, concurrency: { type: 'string' }, dedupe: { type: 'string' }, cdp: { type: 'string' }, 'no-loading': { type: 'boolean' }, ux: { type: 'boolean' },
+      sweep: { type: 'string' }, 'no-sweep': { type: 'boolean' }, 'no-stress-data': { type: 'boolean' }, concurrency: { type: 'string' }, dedupe: { type: 'string' }, cdp: { type: 'string' }, 'no-loading': { type: 'boolean' }, ux: { type: 'boolean' }, 'cpu-throttle': { type: 'string' },
       'no-routes': { type: 'boolean' }, 'no-baseline': { type: 'boolean' }, 'per-route': { type: 'string' }, 'min-coverage': { type: 'string' }, 'coverage-baseline': { type: 'string' },
   };
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, strict: false, options });
@@ -111,7 +112,7 @@ export async function main(argv) {
     failOn: values['fail-on'], screenshots: values['no-screenshots'] ? false : undefined, outputDir: values.out,
     sweep: values['no-sweep'] ? false : values.sweep, stressData: values['no-stress-data'] ? false : undefined,
     concurrency: values.concurrency ? +values.concurrency : undefined, dedupe: values.dedupe, cdp: values.cdp,
-    loading: values['no-loading'] ? false : undefined, ux: values.ux ? true : undefined,
+    loading: values['no-loading'] ? false : undefined, ux: values.ux ? true : undefined, cpuThrottle: values['cpu-throttle'],
     routes: values['no-routes'] ? false : undefined,
     baseline: values['no-baseline'] ? false : undefined,
     ...(values['per-route'] || values['min-coverage'] || values['coverage-baseline'] ? { coverage: { perRoute: values['per-route'] ? +values['per-route'] : undefined, min: values['min-coverage'] ? +values['min-coverage'] : undefined, baseline: values['coverage-baseline'] } } : {}),

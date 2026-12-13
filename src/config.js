@@ -65,6 +65,7 @@ export const DEFAULTS = {
   menus: true,             // open each menu / dropdown trigger on the page and check that what opens can be seen (popup-obscured)
   loading: true,           // reload each page with its data requests held (a slow network) and check it shows a loading state (loading-state)
   ux: false,               // the UX pass (--ux): click every kind of button, tab, link and form on each page and check how it responds; or { maxActions, mutations: 'mock' | 'allow' }
+  cpuThrottle: 1,          // CPU slowdown for --ux performance checks on phone-width viewports; 1: off, 4: Lighthouse mobile
   cdp: null,               // "http://host:9222": use a running Chromium over CDP instead of launching one (also RENDERLINT_CDP)
   timeout: 30000,
   serverTimeout: 120000,
@@ -155,6 +156,8 @@ export function normalize(c, cwd = process.cwd()) {
     if (out[k] !== undefined) out[k] = +out[k];
   }
   if (out.stress !== false && out.stress !== undefined && !(Number.isFinite(+out.stress) && +out.stress >= 1)) throw new Error(`renderlint: "stress" must be a factor >= 1 or false (got ${JSON.stringify(c.stress)})`);
+  if (!(Number.isFinite(+out.cpuThrottle) && +out.cpuThrottle >= 1 && +out.cpuThrottle <= 20)) throw new Error(`renderlint: "cpuThrottle" must be a number from 1 to 20 (got ${JSON.stringify(c.cpuThrottle)})`);
+  out.cpuThrottle = +out.cpuThrottle;
   // sweep: true is the default list (the same array, so normalizing twice keeps it recognizable); an explicit list is used as is
   const defaultSweep = out.sweep === true || out.sweep === undefined || out.sweep === SWEEP_WIDTHS;
   out.sweepBreakpoints = out.sweepBreakpoints !== false && defaultSweep;

@@ -96,6 +96,16 @@ test('--ux: main content behind a 4.5s request is slow-render; a mock can delay 
   assert.deepEqual(found(res).filter((i) => i.rule === 'loading-state'), [], dump(res)); // it shows a skeleton
 });
 
+test('--ux: heavy main-thread work on load stays under the freeze bar unthrottled, and crosses it with cpuThrottle: 4', async () => {
+  const plain = await run('heavy.html', { ux: true });
+  assert.deepEqual(found(plain).filter((i) => i.rule === 'ui-freeze'), [], dump(plain));
+  const res = await run('heavy.html', { ux: true, cpuThrottle: 4 });
+  const f = found(res).filter((i) => i.rule === 'ui-freeze');
+  assert.equal(f.length, 1, dump(res));
+  assert.match(f[0].message, /CPU slowed 4x/);
+  assert.equal(f[0].details.cpuThrottle, 4);
+});
+
 test('test data for forms', () => {
   assert.equal(testValue({ type: 'email', name: 'x', label: '', autocomplete: '' }), 'test.user@example.com');
   assert.equal(testValue({ type: 'text', name: 'phone', label: '', autocomplete: '' }), '+15550100100');

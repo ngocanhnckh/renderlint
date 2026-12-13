@@ -86,7 +86,34 @@ async function fillForm(page) {
   return fields.length;
 }
 
-export async function uxPass(page, { url, config, source, waitReady, log = () => {}, shotBase = null }) {
+export async function uxPass(page, args) {
+  const { config, log = () => {} } = args;
+  const rate = config.cpuThrottle;
+  const phone = (page.viewportSize() || {}).width <= 480;
+  if (!(rate > 1 && phone)) return uxPassInner(page, args, 1);
+  // Do not alter a shared --cdp browser, and keep non-Chromium runs best-effort.
+  if (config.cdp) {
+    log(`  ux: CPU throttling unavailable with --cdp; performance checks run unthrottled`);
+    return uxPassInner(page, args, 1);
+  }
+  let cdp;
+  try {
+    cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+  } catch (e) {
+    log(`  ux: CPU throttling unavailable; performance checks run unthrottled`);
+    if (cdp) await cdp.detach().catch(() => {});
+    return uxPassInner(page, args, 1);
+  }
+  try {
+    return await uxPassInner(page, args, rate);
+  } finally {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+    await cdp.detach().catch(() => {});
+  }
+}
+
+async function uxPassInner(page, { url, config, source, waitReady, log = () => {}, shotBase = null }, cpuThrottle) {
   const opt = { maxActions: 12, mutations: 'mock', ...(typeof config.ux === 'object' && config.ux ? config.ux : {}) };
   const on = (rule) => config.rules[rule] !== 'off';
   const origin = new URL(url).origin;
@@ -108,16 +135,18 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
     perf = await page.evaluate(() => window.__rlUx && { lcp: window.__rlUx.lcp, longtasks: window.__rlUx.longtasks }).catch(() => null);
   } finally { page.off('request', onLoadReq); }
   if (perf) {
+    // With the CPU throttled (cpuThrottle > 1), timings say so and the findings record the rate.
+    const throttled = cpuThrottle > 1 ? ` with the CPU slowed ${cpuThrottle}x, like a mid-range phone` : '';
     if (on('slow-render') && perf.lcp > SLOW_LCP_MS) {
       issues.push({ rule: 'slow-render', severity: 'warn', selector: 'body',
-        message: `The page's main content appeared only after ${secs(perf.lcp)} (Largest Contentful Paint, on a reload from the local server). Over 4s is rated poor and users start leaving after about 3s. A development server is slower than production, so confirm it on a production build, then find what holds it back: a request waterfall (one request waiting for another), a large script bundle loaded before anything renders (split it, load routes lazily), or data fetched in the browser that the server could send with the page.`,
-        details: { lcpMs: Math.round(perf.lcp) } });
+        message: `The page's main content appeared only after ${secs(perf.lcp)} (Largest Contentful Paint, on a reload from the local server${throttled}). Over 4s is rated poor and users start leaving after about 3s. A development server is slower than production, so confirm it on a production build, then find what holds it back: a request waterfall (one request waiting for another), a large script bundle loaded before anything renders (split it, load routes lazily), or data fetched in the browser that the server could send with the page.`,
+        details: { lcpMs: Math.round(perf.lcp), ...(cpuThrottle > 1 ? { cpuThrottle } : {}) } });
     }
     const long = perf.longtasks.filter((t) => t.d >= FREEZE_MS).sort((a, b) => b.d - a.d)[0];
     if (on('ui-freeze') && long) {
       issues.push({ rule: 'ui-freeze', severity: 'warn', selector: 'body',
-        message: `While loading, the page froze for ${secs(long.d)} (one task blocked the main thread from ${secs(long.start)}): no click, scroll or typing gets a response meanwhile. Find the work in the Performance panel and split it up: render long lists virtualized or in pages, move heavy computation to a Web Worker, or yield between chunks (await scheduler.yield() / setTimeout).`,
-        details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start) } });
+        message: `While loading, the page froze for ${secs(long.d)}${throttled} (one task blocked the main thread from ${secs(long.start)}): no click, scroll or typing gets a response meanwhile. Find the work in the Performance panel and split it up: render long lists virtualized or in pages, move heavy computation to a Web Worker, or yield between chunks (await scheduler.yield() / setTimeout).`,
+        details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start), ...(cpuThrottle > 1 ? { cpuThrottle } : {}) } });
     }
   }
 
@@ -315,8 +344,8 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       const worst = Math.max(0, ...perf.events.map((e) => e.d), ...perf.longtasks.map((e) => e.d));
       if (on('ui-freeze') && worst >= FREEZE_MS) {
         issues.push({ rule: 'ui-freeze', severity: 'warn', ...base,
-          message: `${verb} ${what} froze the page for ${secs(worst)}: the main thread was busy, so nothing could respond or repaint (over 500ms reads as a hang; Interaction to Next Paint over 500ms is rated poor). Find the work in the Performance panel and move it off the click: a Web Worker for heavy computation, chunks that yield (await scheduler.yield() / setTimeout), a virtualized list instead of rendering thousands of rows, or startTransition so React can paint feedback first.`,
-          details: { blockedMs: Math.round(worst), action: act.label } });
+          message: `${verb} ${what} froze the page for ${secs(worst)}${cpuThrottle > 1 ? ` with the CPU slowed ${cpuThrottle}x, like a mid-range phone` : ''}: the main thread was busy, so nothing could respond or repaint (over 500ms reads as a hang; Interaction to Next Paint over 500ms is rated poor). Find the work in the Performance panel and move it off the click: a Web Worker for heavy computation, chunks that yield (await scheduler.yield() / setTimeout), a virtualized list instead of rendering thousands of rows, or startTransition so React can paint feedback first.`,
+          details: { blockedMs: Math.round(worst), action: act.label, ...(cpuThrottle > 1 ? { cpuThrottle } : {}) } });
       }
       if (doubled) {
         issues.push({ rule: 'double-submit', severity: 'warn', ...base,

@@ -10,6 +10,7 @@
 
 ### Phones
 
+- New option `cpuThrottle` (`--cpu-throttle <rate>`, default `1`, off): slows the CPU while the UX pass measures its performance checks (`ui-freeze`, `slow-render`) on phone-width viewports (≤ 480px), so work that takes 200ms on a laptop is judged by what it costs a mid-range phone. `4` matches Lighthouse's mobile preset; findings say when the measurement was throttled and record the rate in `details.cpuThrottle`. Desktop viewports stay unthrottled. Not available with `--cdp` or non-Chromium browsers: the checks then run unthrottled, with a note in the log.
 - New rule `crushed-text` (error): an ordinary word that is wider than its box, so it breaks mid-word across lines. The usual cause is a table squeezed onto a phone with `overflow-wrap: anywhere` or `hyphens: auto` on its cells. Findings are grouped per table. Not reported: hyphenation in a column wide enough for the word, URLs, IDs, code and preformatted text.
 - New rule `zoom-disabled` (error): `user-scalable=no` or `maximum-scale` under 2 in the viewport meta, which stops people zooming in on phones (WCAG 1.4.4).
 - New rule `input-zoom` (warn): at phone width, a text field, textarea or select the page sized below 16px, which iOS Safari zooms into when tapped. Fields left at the browser's default size are not judged, since iPhones use their own default.

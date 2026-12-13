@@ -6,10 +6,10 @@
 </main>
 <script>
 // The defect: on load the page aggregates its data on the main thread. On a developer laptop this
-// takes ~200ms (under the 500ms freeze threshold), but on a mid-range phone (about 4x slower CPU,
-// which is what Lighthouse's mobile preset emulates) it blocks the page for ~800ms+.
+// takes ~250ms (under the 500ms freeze threshold), but on a mid-range phone (about 4x slower CPU,
+// which is what Lighthouse's mobile preset emulates) it blocks the page for ~1s.
 // A fixed amount of work (not a time-based loop), so CPU throttling scales it.
-function aggregate() { let h = 0; for (let i = 0; i < 3e7; i++) h = (h * 31 + i) | 0; return h; }
+function aggregate() { let h = 0; for (let i = 0; i < 4e7; i++) h = (h * 31 + i) | 0; return h; }
 addEventListener('load', () => setTimeout(() => {
   const h = aggregate();
   document.getElementById('summary').innerHTML = '<p>1,204 orders this month (checksum ' + (h & 0xff) + ').</p>';
