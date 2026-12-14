@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Story</title><link rel="stylesheet" href="_style.css"></head>
+<body><main><h1>Quarterly update</h1>
+<!-- The defect: when the article data arrives, a cover image with no width/height (and no aspect-ratio)
+     is inserted above the text the user is already reading. The story and the "Read more" button jump down.
+     renderlint should name the element that moved (#story) and say why (the unsized <img> in #cover). -->
+<div id="cover"></div>
+<article class="card" id="story"><p>Revenue grew 12% this quarter, led by the Pacific Northwest. Refunds stayed under 2%.</p><button id="more">Read more</button></article>
+</main>
+<script>
+fetch('orders.json').then((r) => r.json()).then(() => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500"><rect width="1200" height="1500" fill="#2a5aa0"/></svg>';
+  document.getElementById('cover').innerHTML = '<img alt="Team photo" style="width:100%" src="data:image/svg+xml,' + encodeURIComponent(svg) + '">';
+});
+</script>
+</body></html>
