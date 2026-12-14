@@ -50,6 +50,7 @@
 
 ### Fixes
 
+- `text-overlap` now also reports a line of visible text drawn over a button, input, select or textarea by more than 3px each way ("Live preview" dipping onto the "Again" button, a heading pulled onto a field by a negative margin), judged on each line box so a wrapped link's union box does not count. Not reported: a control's own text or label, floating labels on their field, badges and captions placed against a control-sized wrapper, text on its own background (tooltips, menus, chips), and text hidden under or over an opaque layer. (#35)
 - Fewer false positives, all found on real sites:
   - **Covered text you can scroll clear of.** `obscured-content`, `element-overlap` and `contrast` no longer report text under something floating over it that scrolling moves it out from under: a code block's copy button, or a small fixed button such as a floating action button or chat bubble. Still reported: covers that are part of the layout, bars across the screen (a header over the hero, a cookie banner), and anything nothing can scroll clear of.
   - **Negative margins.** `content-overflow` no longer reports a box pulled up to 24px past its container by its own negative margin (VitePress's navbar menu). A box that is too wide, or pulled further, is still reported.

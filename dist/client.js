@@ -1299,8 +1299,90 @@ RL.rule({
       });
       return true;
     });
+    textOverControls(ctx);
   },
 });
+
+// ---------------------------------------------------------------------------
+// Text drawn over a control's box: a label pulled up by a negative margin or an
+// absolutely positioned caption that dips onto a button or field. Judged on the
+// text's line boxes (a wrapped link's union box doesn't count), at the same
+// thresholds as two pieces of text (more than 3px each way). Not reported: the
+// control's own content, a label tied to the field, a badge or caption placed
+// against a control-sized wrapper, text on its own opaque or drawn surface
+// (tooltip, menu, chip), and text that is hidden under or over an opaque layer.
+function isControl(el) {
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'a') return el.getAttribute('role') === 'button'; // plain links are text-like; stretched-link overlays
+  if (tag === 'input' && /^(hidden)$/.test(el.type)) return false;
+  return RL.isInteractive(el) && !/^(link|menuitem|option|tab)$/.test(el.getAttribute('role') || '');
+}
+function tied(t, c) { // the text belongs to the control: inside it, around it, or in a label/link shared with it
+  if (RL.containsComposed(c, t.el) || RL.containsComposed(t.el, c)) return true;
+  for (let n = t.el; n; n = RL.parentOf(n)) {
+    if (n.nodeType !== 1) continue;
+    if (n.tagName === 'LABEL' && (n.control === c || RL.containsComposed(n, c))) return true;
+    if (RL.isInteractive(n)) return true; // text of another control: that's element-overlap's
+  }
+  return false;
+}
+function fieldLabel(t, c) { // a floating label sits on its field, in a wrapper hardly bigger than it
+  if (!(RL.isTextField(c) || /^(select|textarea)$/i.test(c.tagName) || c.getAttribute('role') === 'combobox')) return false;
+  for (let n = t.el; n; n = RL.parentOf(n)) {
+    if (n.nodeType === 1 && (n.tagName === 'LABEL' || n.tagName === 'LEGEND')) return true;
+  }
+  return false;
+}
+function anchoredBadge(t, c) { // placed against a box not much bigger than the control: it moves with it
+  const layer = placedLayer(t.el, RL.commonAncestor(t.el, c));
+  if (!layer) return false;
+  const cb = layer.offsetParent;
+  if (!cb || cb === document.body || cb === document.documentElement || !RL.containsComposed(cb, c)) return RL.cs(layer).position === 'fixed';
+  const r = cb.getBoundingClientRect(), b = c.getBoundingClientRect(), m = 24;
+  return r.left >= b.left - m && r.right <= b.right + m && r.top >= b.top - m && r.bottom <= b.bottom + m;
+}
+function textOverControls(ctx) {
+  const texts = ctx.texts.filter((t) => readable(t) && !RL.isIgnored(t.el, 'text-overlap') && RL.effectiveOpacity(t.el) >= 0.3 &&
+    (RL.parseColor(RL.cs(t.el).color) || { a: 1 }).a >= 0.3);
+  const controls = [], crect = new Map();
+  for (const el of ctx.elements) {
+    if (!isControl(el) || !RL.isVisible(el) || RL.effectiveOpacity(el) < 0.3 || RL.isIgnored(el, 'text-overlap')) continue;
+    const clip = RL.clipBoxOf(RL.parentOf(el));
+    const r = clip ? RL.intersect(RL.rectOf(el), clip) : RL.rectOf(el);
+    if (!r || r.w < 8 || r.h < 8) continue;
+    controls.push(el); crect.set(el, r);
+  }
+  if (!texts.length || !controls.length) return;
+  const items = texts.concat(controls);
+  const reported = new Set();
+  spatialPairs(items, (it) => (it.node ? it.vis : [crect.get(it)]), (a, b, ra, rb, inter) => {
+    const t = a.node ? a : b, c = a.node ? b : a;
+    if (!t.node || c.node) return; // text with a control only
+    if (inter.w <= 3 || inter.h <= 3) return;
+    if (reported.has(t.node)) return true;
+    if (tied(t, c) || fieldLabel(t, c)) return true;
+    // one of them is in a fixed or sticky layer the other isn't in (a sticky tab bar over a scrolling code
+    // block, a fixed header over the page): the text scrolls under it and out again, which is layering, not a
+    // layout collision (obscured-content judges what such a layer hides)
+    if (RL.fixedAncestor(t.el) !== RL.fixedAncestor(c)) return true;
+    const common = RL.commonAncestor(t.el, c);
+    if (drawnBetween(t.el, common) || anchoredBadge(t, c)) return true;
+    // a placed layer wholly inside the control's box is an overlay on it (placeholder, hint), not a collision
+    const cr = crect.get(c), tb = t.box;
+    if (placedLayer(t.el, common) && tb.x >= cr.x - 1 && tb.right <= cr.right + 1 && tb.y >= cr.y - 1 && tb.bottom <= cr.bottom + 1) return true;
+    const { stack } = RL.stackAt(inter.x + inter.w / 2, inter.y + inter.h / 2);
+    if (occludedBetween(stack, t.el, c)) return true;
+    reported.add(t.node);
+    const name = (c.getAttribute('aria-label') || c.innerText || c.value || c.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+    ctx.report({
+      rule: 'text-overlap', el: t.el, related: c,
+      message: 'Text overlaps a control: "' + RL.snippet(t.node, 30) + '" is drawn over the ' + c.tagName.toLowerCase() +
+        (name ? ' "' + name + '"' : '') + ' by ' + Math.round(inter.w) + '×' + Math.round(inter.h) + 'px.',
+      details: { overlap: { w: Math.round(inter.w), h: Math.round(inter.h) }, control: c.tagName.toLowerCase() },
+    });
+    return true;
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Two pieces of text from independently placed layers (absolute/fixed) that sit
