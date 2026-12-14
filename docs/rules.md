@@ -69,7 +69,7 @@ Every rule can be set to `"error"`, `"warn"` or `"off"` in `renderlint.config.js
 | [`page-not-shown`](#page-not-shown) | warn | Signed in, the app did not show a page renderlint was asked to check or found (in a link or the app's routes), so it was not checked: a guard redirected elsewhere, the server answered HTTP 401/403, or "Access denied" / "Page not found" was rendered in its place. With several roles, a page one role sees and another does not. An error for a page you listed that no role could see, and for a page in a role's own `pages`. Not flagged: the home page forwarding, a section's default child, trailing slashes, locale prefixes, and a redirect every role takes the same way. |
 | [`console-error`](#console-error) | error | Uncaught JavaScript error or console.error while rendering (hydration mismatches, crashed components). |
 | [`broken-resource`](#broken-resource) | error | A same-origin stylesheet, script, font or image request failed (404/500), or a web font failed to load. |
-| [`lighthouse`](#lighthouse) | warn | A Lighthouse audit failed in the optional Lighthouse pass (`--lighthouse`, `npm i -D lighthouse`): SEO, best-practices and accessibility checks renderlint doesn't run itself (document title, meta description, link text, heading order, ARIA…). Audits renderlint already covers better (contrast, tap targets, alt text, console errors…) and dev-server misfires are left out. Each finding names its audit in `details.audit`. |
+| [`lighthouse`](#lighthouse) | warn | A Lighthouse audit failed (SEO, best practices, accessibility): checks renderlint doesn't run itself (document title, meta description, link text, heading order, ARIA…). The finding names its audit in `details.audit`. |
 
 ## Layout
 
@@ -421,7 +421,7 @@ Tabbing to a control scrolls it under a sticky header, a cookie banner or a fixe
 
 **Default:** warn
 
-A Lighthouse audit failed in the optional Lighthouse pass (`--lighthouse`, `npm i -D lighthouse`): SEO, best-practices and accessibility checks renderlint doesn't run itself (document title, meta description, link text, heading order, ARIA…). Audits renderlint already covers better (contrast, tap targets, alt text, console errors…) and dev-server misfires are left out. Each finding names its audit in `details.audit`.
+A Lighthouse audit failed (SEO, best practices, accessibility): checks renderlint doesn't run itself (document title, meta description, link text, heading order, ARIA…). The finding names its audit in `details.audit`.
 
 **How to fix:** Fix what the audit's message describes; the "learn more" link in it goes to Lighthouse's own explanation. An audit that fires wrongly for the app can be skipped in the config: `lighthouse: { skipAudits: ["is-crawlable"] }`.
 

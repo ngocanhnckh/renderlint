@@ -5,7 +5,10 @@
 // redirect/auth and launch-failure paths are tested with a simulated lighthouse/browser.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { join, dirname } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
@@ -217,6 +220,62 @@ test('samePage: what counts as the page asked for', () => {
   assert.ok(!samePage('http://a.test/dashboard', 'http://a.test/login'), 'a redirect');
   assert.ok(!samePage('http://a.test/app', 'http://a.test/app#/login'), 'a client-side guard (hash router)');
   assert.ok(!samePage('http://a.test/x', 'http://cdn.test/x'), 'another host');
+});
+
+// A hook run must never trigger the Lighthouse pass: with lighthouse on in the config it would add
+// 10–35s per page to every Stop hook. hook.js hard-disables it in both check() calls — the end-to-end
+// run below would fail without that, because the fake lighthouse module below gets called otherwise.
+test('the agent hook never runs the Lighthouse pass, even with lighthouse on in the config', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rl-hook-lh-'));
+  writeFileSync(join(dir, 'page.html'), '<html><head><title>x</title></head><body><h1>Hello</h1></body></html>');
+  writeFileSync(join(dir, 'renderlint.config.json'), JSON.stringify({
+    lighthouse: true, viewports: [375], colorSchemes: ['light'],
+    sweep: false, stress: false, stressData: false, loading: false, scan: false, screenshots: false,
+  }));
+  // `import('lighthouse')` resolves through NODE_PATH, so the pass (if wrongly run) hits this fake.
+  const fake = join(dir, 'nm', 'lighthouse');
+  mkdirSync(join(fake, 'core', 'config'), { recursive: true });
+  writeFileSync(join(fake, 'package.json'), JSON.stringify({ name: 'lighthouse', version: '13.0.0', type: 'module', main: 'core/index.js' }));
+  writeFileSync(join(fake, 'core', 'index.js'), 'export default async function lighthouse() { throw new Error("the Lighthouse pass must not run in the agent hook"); }');
+  writeFileSync(join(fake, 'core', 'config', 'lr-desktop-config.js'), 'export default {};');
+  const cli = resolve(here, '..', 'bin', 'renderlint.js');
+  const r = spawnSync(process.execPath, ['--experimental-strip-types', cli, 'hook'], {
+    input: JSON.stringify({ cwd: dir, stop_hook_active: true }),
+    env: { ...process.env, NODE_PATH: join(dir, 'nm') }, encoding: 'utf8', timeout: 120000,
+  });
+  assert.equal(r.status, 0, (r.stderr || '').slice(0, 500));
+  assert.ok(!/the Lighthouse pass must not run/.test(r.stderr || ''), 'lighthouse ran in the hook: ' + r.stderr);
+  // the incremental check() call must hard-disable the pass too (no page-map for a static page,
+  // so the run above exercised the full one)
+  const src = readFileSync(resolve(here, '..', 'src', 'hook.js'), 'utf8');
+  const calls = src.match(/check\(\{(?:[^{}]|\{[^{}]*\})+\}\)/g) || [];
+  assert.ok(calls.length >= 2, 'both check() call sites are covered: ' + calls.length);
+  for (const c of calls) assert.ok(c.includes('lighthouse: false'), 'a check() call without lighthouse: false: ' + c);
+});
+
+test('with request mocks configured, the pass says it audits the unmocked page', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rl-lh-mock-'));
+  writeFileSync(join(dir, 'page.html'), '<html><head><title>x</title></head><body><h1>Hello</h1></body></html>');
+  const fakeLh = async () => ({ lhr: { finalDisplayedUrl: undefined, audits: {} } });
+  const logs = [];
+  await check({
+    targets: [join(dir, 'page.html')], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+    log: (m) => logs.push(m),
+    config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, stressData: false, loading: false, lighthouse: true, mock: { '**/api/items*': { json: [{ name: 'x' }] } } },
+    _lighthouseImport: async () => ({ default: fakeLh }),
+    _lighthouseBrowser: { port: 1, close: async () => {} },
+  });
+  assert.ok(logs.some((m) => /unmocked page/.test(m)), 'the note is logged: ' + logs.join('\n'));
+  // without mocks: no note
+  logs.length = 0;
+  await check({
+    targets: [join(dir, 'page.html')], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+    log: (m) => logs.push(m),
+    config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, stressData: false, loading: false, lighthouse: true },
+    _lighthouseImport: async () => ({ default: fakeLh }),
+    _lighthouseBrowser: { port: 1, close: async () => {} },
+  });
+  assert.ok(!logs.some((m) => /unmocked page/.test(m)), 'no note without mocks: ' + logs.join('\n'));
 });
 
 test('config normalization: true, false, objects, junk', () => {

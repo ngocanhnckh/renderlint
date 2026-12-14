@@ -241,8 +241,11 @@ export async function check(options = {}) {
         if (!seen.has(p.url)) seen.set(p.url, { status: st, session: (roleSessions || {})[p.role || ''] || null });
       }
       for (const url of skipped) if (!seen.has(url)) log(`  lighthouse pass: skipped ${url} (no role was shown it)`);
+      if (Object.keys(config.mock || {}).length || (config.mockFrom || []).length) {
+        log('  lighthouse pass: `mock`/`mockFrom` are configured; the pass audits the unmocked page, so its findings reflect the real server\'s responses, not the mocks.');
+      }
       const lhUrls = Array.from(seen, ([url, v]) => ({ url, ...v }));
-      const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser }, log });
+      const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser }, log, _import: options._lighthouseImport, _browser: options._lighthouseBrowser });
       const firstVp = config.viewports[0];
       for (const { pageUrl, ...issue } of findings) raw.push({ ...issue, page: pathLabel(pageUrl), viewport: firstVp.width, scheme: 'light' });
     }
