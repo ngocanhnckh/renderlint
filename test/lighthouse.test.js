@@ -239,7 +239,7 @@ test('the agent hook never runs the Lighthouse pass, even with lighthouse on in 
   writeFileSync(join(fake, 'core', 'index.js'), 'export default async function lighthouse() { throw new Error("the Lighthouse pass must not run in the agent hook"); }');
   writeFileSync(join(fake, 'core', 'config', 'lr-desktop-config.js'), 'export default {};');
   const cli = resolve(here, '..', 'bin', 'renderlint.js');
-  const r = spawnSync(process.execPath, ['--experimental-strip-types', cli, 'hook'], {
+  const r = spawnSync(process.execPath, [cli, 'hook'], {
     input: JSON.stringify({ cwd: dir, stop_hook_active: true }),
     env: { ...process.env, NODE_PATH: join(dir, 'nm') }, encoding: 'utf8', timeout: 120000,
   });
