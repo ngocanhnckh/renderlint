@@ -9,6 +9,16 @@ const UI_EXT = /\.(html?|jsx|tsx|vue|svelte|astro|css|scss|sass|less|mdx|js|ts|p
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt', '.output', '.svelte-kit', '.astro', '.renderlint', 'coverage', '.turbo', '.vercel', '.cache', '.claude', 'vendor']);
 const MAX_BLOCKS = 4;
 
+// The block message when the gate failed on assertion budgets alone (0 errors in the findings).
+// one failed budget:  `assert "dead-link" failed: dead-link: 3 found, budget 0`
+// several:            `assertion budgets failed: dead-link: 3 found, budget 0; dead-link: 2 found, budget 0`
+function budgetSummary(failed) {
+  const budget = (r) => { const m = r.message.match(/: (.*)$/) || [null, r.message]; return m[1]; };
+  return failed.length === 1
+    ? `assert "${failed[0].pattern}" failed: ${budget(failed[0])}`
+    : `assertion budgets failed: ${failed.map(budget).join('; ')}`;
+}
+
 function fingerprint(cwd) {
   const h = createHash('sha1');
   let n = 0;
@@ -124,8 +134,19 @@ async function runHook() {
   state.blocks = (state.blocks || 0) + 1;
   writeFileSync(statePath, JSON.stringify(state));
   if (state.blocks > MAX_BLOCKS) {
-    process.stderr.write(`renderlint: ${result.stats.errors} UI error(s) remain after ${MAX_BLOCKS} attempts; letting you stop. Tell the user which defects are unresolved.\n`);
+    const failedBudgets = (result.assertions || []).filter((r) => !r.passed);
+    const budgeted = failedBudgets.length ? `, but ${budgetSummary(failedBudgets)}` : '';
+    process.stderr.write(`renderlint: ${result.stats.errors} UI error(s) remain${budgeted} after ${MAX_BLOCKS} attempts; letting you stop. Tell the user what is unresolved.\n`);
     return 0;
+  }
+  if (result.stats.errors === 0) {
+    // A failed budget alone blocked the run: the findings stay warnings, so don't tell the agent to "fix every error".
+    const failedBudgets = (result.assertions || []).filter((r) => !r.passed);
+    process.stderr.write(
+      `renderlint found 0 UI error(s) in the rendered app${scope}, but ${budgetSummary(failedBudgets)}. You are not done: bring the budgeted finding(s) under their budget (in the source code, or by raising the budget with the user's OK), ` +
+      'then finish. Don\'t edit the budgets, run `renderlint baseline` or edit renderlint-baseline.json to get done: only the user decides what it accepts.\n\n' +
+      formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
+    return 2;
   }
   process.stderr.write(
     `renderlint found ${result.stats.errors} UI defect(s) in the rendered app${scope}. You are not done: fix every error below (in the source code), ` +

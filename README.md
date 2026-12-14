@@ -298,7 +298,7 @@ renderlint exits non-zero when it finds errors, so you can gate any step on it:
 |---|---|
 | **`npm run build`** | `init` appends a check to your build script, e.g. `"build": "vite build && renderlint dist"` |
 | **Vite** (React, Vue, Svelte, Solid, Preact, Lit, Qwik…) | `import renderlint from '@yitec/renderlint/vite'` and add `renderlint()` to `plugins`. `vite build` fails on errors; in dev, an overlay shows findings live with source file:line. |
-| **Claude Code** | `init` adds a `Stop` hook (`npx renderlint hook`): Claude can't end its turn while UI errors remain in files it changed. It only runs when UI files changed and gives up after 4 attempts. |
+| **Claude Code** | `init` adds a `Stop` hook (`npx renderlint hook`): Claude can't end its turn while UI errors remain in files it changed (a failed error-level assertion budget blocks the same way, named in the message). It only runs when UI files changed and gives up after 4 attempts. |
 | **Other agents** | `init` writes the workflow into `AGENTS.md` (Codex, Cursor, Copilot, Gemini, Amp, Zed…) and `CLAUDE.md`, and installs three [skills](docs/agents.md): set up every page and role, fix findings, Playwright and Storybook. |
 | **Playwright Test** | `withRenderlint(test)` checks each state your e2e tests reach. See [docs/playwright.md](docs/playwright.md). |
 | **Storybook** | `renderlint storybook` checks every story. See [docs/storybook.md](docs/storybook.md). |

@@ -26,6 +26,8 @@ test('assert config is validated', () => {
   assert.throws(() => conf({ assertions: { 'dead-link': ['error', { maxCount: -1 }] } }), /maxCount must be an integer >= 0/);
   assert.throws(() => conf({ assertions: { 'dead-link': ['error', { minCount: 0 }] } }), /unknown option "minCount"/);
   assert.throws(() => conf({ assertions: { 'dead-link': { level: 'error', bogus: 1 } } }), /must be a level/);
+  // a misspelt rule id would pass with "0 found" forever: it is a config error, like an unknown key
+  assert.throws(() => conf({ assertions: { 'dead-lnk': ['error', { maxCount: 0 }] } }), /unknown rule "dead-lnk" in assert\.assertions/);
 });
 
 test('assert config normalizes levels, and normalizing twice keeps it intact', () => {
@@ -44,6 +46,18 @@ test('assert config normalizes levels, and normalizing twice keeps it intact', (
   assert.deepEqual(normalize({ ...DEFAULTS, assert: c.assert }).assert, c.assert);
   assert.equal(conf(null).assert, null);
   assert.equal(normalize({ ...DEFAULTS }).assert, null);
+});
+
+test('a glob matching no rule id warns (it is not a config error), and the warning names the pattern', () => {
+  const warnings = [];
+  const orig = console.warn;
+  console.warn = (m) => warnings.push(m);
+  try {
+    const c = conf({ assertions: { 'zzz-*': ['error', { maxCount: 0 }] } });
+    assert.deepEqual(c.assert.assertions['zzz-*'], { level: 'error', maxCount: 0 });
+  } finally { console.warn = orig; }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /assertion pattern "zzz-\*" matches no rule id/);
 });
 
 test('budgets count findings as reported: a finding of ×3 similar elements counts 3', () => {

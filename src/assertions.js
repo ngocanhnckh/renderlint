@@ -12,13 +12,14 @@ export const PRESETS = Object.freeze({
 
 const LEVEL_RANK = { off: 0, warn: 1, error: 2 };
 
-// A rule an assertion applies to is unambiguous. A glob may overlap other patterns
-// ("text-*" and "*"), so it must match at least two known rule ids.
+// A rule an assertion applies to is unambiguous, so a misspelt rule id ("dead-lnk") is a
+// config error: it would pass with "0 found" forever and the gate would never fire. A glob may
+// overlap other patterns ("text-*" and "*"), so a glob matching fewer than two rule ids only warns.
 function checkPattern(pattern) {
   if (checkedPatterns.has(pattern)) return;
   checkedPatterns.add(pattern);
   if (!pattern.includes('*')) {
-    if (!RULES[pattern]) console.warn(`renderlint: unknown rule "${pattern}" in assert.assertions`);
+    if (!RULES[pattern]) throw new Error(`renderlint: unknown rule "${pattern}" in assert.assertions (rule ids: ${Object.keys(RULES).join(', ')})`);
     return;
   }
   const re = globToRe(pattern);

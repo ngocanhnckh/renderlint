@@ -126,7 +126,9 @@ export function withRenderlint(base, defaults = {}) {
       const role = opts.role || testInfo.project.name || undefined;
       testInfo.setTimeout(testInfo.timeout + 120000);
       const issues = await renderlint(page, testInfo.title, { ...opts, role, test: testInfo.titlePath.slice(1).join(' › ') });
-      const errors = issues.filter((i) => (i.severity || 'error') === 'error');
+      const cfg = opts.failTests ? await configFor(opts) : null;
+      const { issues: effective } = cfg && cfg.assert ? applyAssertions(issues, cfg) : { issues };
+      const errors = effective.filter((i) => (i.severity || 'error') === 'error');
       if (issues.length) await testInfo.attach('renderlint.json', { body: JSON.stringify(issues.map(({ rect, related, ...i }) => i), null, 2), contentType: 'application/json' });
       if (opts.auto === 'visits' && visits.length) {
         await Promise.all(pending);
@@ -144,8 +146,9 @@ export function withRenderlint(base, defaults = {}) {
       }
       if (opts.failTests) {
         // Respect the assert block: a failed error-level budget fails the test even on warnings;
-        // a passing one (e.g. "at most 3 warnings") does not.
-        const cfg = await configFor(opts);
+        // a passing one (e.g. "at most 3 warnings") does not. The preset and bare-level assertions
+        // re-sever findings first (renderlint:strict makes every finding an error; "off" drops one),
+        // so the error count above is the asserted one, not the raw one.
         const { results: budgets } = cfg.assert ? applyAssertions(issues, cfg) : { results: [] };
         const failedBudget = budgets.find((r) => !r.passed && r.level === 'error');
         if (errors.length || failedBudget) {
