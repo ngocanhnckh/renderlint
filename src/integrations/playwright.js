@@ -147,7 +147,7 @@ export function withRenderlint(base, defaults = {}) {
       if (opts.failTests) {
         // Respect the assert block: a failed error-level budget fails the test even on warnings;
         // a passing one (e.g. "at most 3 warnings") does not. The preset and bare-level assertions
-        // re-sever findings first (renderlint:strict makes every finding an error; "off" drops one),
+        // re-rate findings first (renderlint:strict makes every finding an error; "off" drops one),
         // so the error count above is the asserted one, not the raw one.
         const { results: budgets } = cfg.assert ? applyAssertions(issues, cfg) : { results: [] };
         const failedBudget = budgets.find((r) => !r.passed && r.level === 'error');

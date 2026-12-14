@@ -149,15 +149,18 @@ async function runHook() {
         formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
       return 2;
     }
-    // ok is false with no errors and no failed budget (failOn: "warn" with warnings left).
-    process.stderr.write(
-      `renderlint found 0 UI error(s) but ${result.stats.warnings} warning(s) in the rendered app${scope}, and failOn is "warn". You are not done: fix every warning below (in the source code), ` +
-      'then finish. Each finding says what to change; "How to fix" at the end has more. Don\'t silence a finding to get done: ' +
-      'only if the user wants it that way, mark the element with data-renderlint-ignore="<rule>" and data-renderlint-reason="…", ' +
-      'or, for a finding at a source line, put `// renderlint-ignore <rule> -- <reason>` on the line above. ' +
-      'Don\'t run `renderlint baseline` or edit renderlint-baseline.json either: only the user decides what it accepts.\n\n' +
-      formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
-    return 2;
+    // ok is false with no errors and no failed budget: failOn "warn" with warnings left. (Anything else,
+    // e.g. a failed coverage gate, falls through to the general message below.)
+    if (result.stats.warnings) {
+      process.stderr.write(
+        `renderlint found 0 UI error(s) but ${result.stats.warnings} warning(s) in the rendered app${scope}, and failOn is "warn". You are not done: fix every warning below (in the source code), ` +
+        'then finish. Each finding says what to change; "How to fix" at the end has more. Don\'t silence a finding to get done: ' +
+        'only if the user wants it that way, mark the element with data-renderlint-ignore="<rule>" and data-renderlint-reason="…", ' +
+        'or, for a finding at a source line, put `// renderlint-ignore <rule> -- <reason>` on the line above. ' +
+        'Don\'t run `renderlint baseline` or edit renderlint-baseline.json either: only the user decides what it accepts.\n\n' +
+        formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
+      return 2;
+    }
   }
   process.stderr.write(
     `renderlint found ${result.stats.errors} UI defect(s) in the rendered app${scope}. You are not done: fix every error below (in the source code), ` +
