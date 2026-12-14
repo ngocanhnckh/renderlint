@@ -99,6 +99,18 @@ export const RULES = {
     summary: 'An image failed to load or has no src.',
     fix: 'Fix the path/URL (check the public/static folder and base path) or remove the image.',
   },
+  'unsized-image': {
+    severity: 'warn',
+    category: 'content',
+    summary: 'A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.',
+    fix: 'Set width and height attributes, CSS aspect-ratio, or a fixed-height container before the resource loads.',
+  },
+  'image-resolution': {
+    severity: 'warn',
+    category: 'content',
+    summary: 'A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run\'s pixel density, 1x by default).',
+    fix: 'Serve a larger image, preferably with responsive srcset width candidates sized for the rendered box.',
+  },
   'image-distortion': {
     severity: 'error',
     category: 'content',

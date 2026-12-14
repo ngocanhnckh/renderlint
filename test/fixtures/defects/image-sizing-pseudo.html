@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content=""><meta name="expect-warn" content="unsized-image"><title>p</title>
+<!-- An unrelated pseudo-element rule (`.ic::before{position:absolute}`) must not disarm
+     unsized-image: the contain-intrinsic-size layout probe never reads the CSSOM, so a
+     pseudo-element rule cannot make every img "maybe absolute". -->
+<style>body{margin:0;padding:16px;color:#111;background:#fff;max-width:900px}</style></head><body><h1>tp</h1><a class="ic" href="/">home</a><style>.ic::before{content:"";position:absolute;width:4px;height:4px}a:hover{height:auto}</style>
+<img id="tp_plain" src="photo-800x600.png" alt="a" style="width:100%">
+<video id="tp_video" poster="photo-800x600.png" controls style="width:100%"></video>
+</body></html>
