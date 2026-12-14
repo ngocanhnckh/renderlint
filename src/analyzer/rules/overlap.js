@@ -136,6 +136,10 @@ function textOverControls(ctx) {
     if (inter.w <= 3 || inter.h <= 3) return;
     if (reported.has(t.node)) return true;
     if (tied(t, c) || fieldLabel(t, c)) return true;
+    // one of them is in a fixed or sticky layer the other isn't in (a sticky tab bar over a scrolling code
+    // block, a fixed header over the page): the text scrolls under it and out again, which is layering, not a
+    // layout collision (obscured-content judges what such a layer hides)
+    if (RL.fixedAncestor(t.el) !== RL.fixedAncestor(c)) return true;
     const common = RL.commonAncestor(t.el, c);
     if (drawnBetween(t.el, common) || anchoredBadge(t, c)) return true;
     // a placed layer wholly inside the control's box is an overlay on it (placeholder, hint), not a collision

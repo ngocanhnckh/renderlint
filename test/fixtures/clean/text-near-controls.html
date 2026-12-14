@@ -22,6 +22,11 @@ button,input,select{height:36px;box-sizing:border-box;padding:0 12px}
 .clip{position:absolute;left:0;top:-10px;width:0;overflow:hidden;white-space:nowrap}
 .cover{position:relative}.cover button{background:#06c;color:#fff;border:0;position:relative}
 .under{position:absolute;left:4px;top:-4px;z-index:-1}
+/* a sticky, nearly transparent tab bar over a scrolling code block (tailwindcss.com): code scrolls under the tabs */
+.codebox{display:grid;height:150px;width:100%;max-width:300px;overflow:auto;background:#111;color:#eee;font:14px/22px monospace}
+.tabs{position:sticky;top:0;grid-area:1/1;display:flex;gap:4px;padding:4px 4px 4px 120px;background:rgba(255,255,255,.03);height:44px;box-sizing:border-box}
+.tabs button{height:36px;background:transparent;color:#fff;border:0;font:13px/16px sans-serif}
+.codebox pre{grid-area:1/1;margin:0;padding:40px 8px 8px}
 </style></head><body><main>
 <section><div class="field"><input id="n" type="text" aria-label="Name"><label for="n">Full name</label></div></section>
 <section><div class="field2"><input type="text" aria-label="Email"><span class="hint">name@example.com</span></div></section>
@@ -32,4 +37,14 @@ button,input,select{height:36px;box-sizing:border-box;padding:0 12px}
  <div class="tipwrap" style="margin-left:0;margin-top:70px;display:block;width:120px"><button type="button">Menu</button><div class="menu">Account settings</div></div></section>
 <section><div class="wrapbox"><a href="/x">a long link that wraps over two lines of text here</a> and more text after the link goes on</div><button type="button">Next step</button></section>
 <section><div class="row"><span class="hidden1">Hidden label</span><span class="hidden2">Faint label</span><span class="clip">Clipped label</span><button type="button">Again</button><button type="button">Good</button></div></section>
+<section><div class="codebox" id="code"><div class="tabs"><button type="button">index.html</button><button type="button">app.css</button></div><pre>&lt;html&gt;
+&lt;head&gt;
+  &lt;meta name="viewport" content="width=device-width"&gt;
+  &lt;title&gt;Tailwind&lt;/title&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;h1&gt;Hello&lt;/h1&gt;
+  &lt;p&gt;Some text&lt;/p&gt;
+&lt;/body&gt;
+&lt;/html&gt;</pre></div><script>document.getElementById('code').scrollTop = 51;</script></section>
 </main></body></html>
