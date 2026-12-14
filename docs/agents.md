@@ -14,7 +14,7 @@ renderlint is built to be run by coding agents (Claude Code, Codex, Cursor, Copi
   | `renderlint-e2e` | Adding the Playwright fixture and reporter, checking Storybook stories, reusing MSW handlers or HAR recordings. |
 
   The sources are in [`skills/`](../skills).
-- **A Claude Code Stop hook** (`.claude/settings.json`). When Claude is about to finish a turn in which UI files changed, the hook runs renderlint on the routes the edit affects. If errors remain, the report goes back to Claude and it keeps working. It never blocks more than 4 times in a row.
+- **A Claude Code Stop hook** (`.claude/settings.json`). When Claude is about to finish a turn in which UI files changed, the hook runs renderlint on the routes the edit affects. If errors remain, the report goes back to Claude and it keeps working. A failed error-level assertion budget blocks the same way: when the findings have 0 errors, the hook names the failed budget(s) instead of "fix every error". It never blocks more than 4 times in a row.
 
 ## Updating the skills
 

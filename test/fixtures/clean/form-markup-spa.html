@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="form-markup"><title>Settings</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff}label{display:block;margin-top:12px}input{font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}</style>
+</head><body>
+<!-- The form patterns a real SPA uses, which Chrome's FormEmptyIdAndNameAttributesForInputError
+     flags (review probe react.html): wrapped-label inputs with aria-label, a search box, a
+     honeypot in an aria-hidden offscreen container, a display:none input, textarea/select
+     with aria-label, and framework-controlled inputs rendered later with no id or name.
+     None of them is a defect; form-markup must stay silent on all of them. -->
+<main><h1>Settings</h1>
+<form onsubmit="return false">
+  <label>Full name <input type="text" aria-label="Full name" value="Ann"></label>
+  <input type="search" placeholder="Search" aria-label="Search">
+  <div style="position:absolute;left:-9999px" aria-hidden="true"><input type="text" tabindex="-1" autocomplete="off"></div>
+  <input type="text" style="display:none">
+  <textarea aria-label="Notes"></textarea>
+  <select aria-label="Pick"><option>a</option></select>
+  <button>Save</button>
+</form>
+<div id="root"></div>
+<script>
+// React-like controlled inputs rendered after load
+const r = document.getElementById('root');
+for (let i = 0; i < 3; i++) {
+  const l = document.createElement('label');
+  l.textContent = 'Item ' + i + ' ';
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  l.appendChild(inp);
+  r.appendChild(l);
+}
+</script>
+</main></body></html>

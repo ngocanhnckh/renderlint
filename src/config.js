@@ -3,6 +3,7 @@ import { availableParallelism, freemem, platform } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RULES } from './rules-meta.js';
+import { normalizeAssert } from './assertions.js';
 import { normalizeAuth, forgeJwt } from './auth.js';
 import { normalizeLighthouse } from './lighthouse.js';
 
@@ -39,6 +40,7 @@ export const DEFAULTS = {
   viewports: [375, 768, 1280],
   colorSchemes: 'auto',    // 'auto' (light + dark if the app has dark-mode CSS) | ['light'] | ['light','dark']
   rules: {},               // { "line-length": "off", "tap-target": "error" }
+  assert: undefined,       // LHCI-style budgets: { preset: "renderlint:recommended", assertions: { "dead-link": ["error", { "maxCount": 0 }], "*": ["warn", { "maxCount": 3 }] } }
   ignore: [],              // [{ rule: "contrast", selector: ".legal" }]
   failOn: 'error',         // 'error' | 'warn' | 'never'
   screenshots: true,
@@ -184,6 +186,7 @@ export function normalize(c, cwd = process.cwd()) {
   if (out.dedupe === 'true' || out.dedupe === 'identical' || out.dedupe === undefined) out.dedupe = true;
   if (out.dedupe === 'false' || out.dedupe === 'off') out.dedupe = false;
   if (![true, false, 'template'].includes(out.dedupe)) throw new Error(`renderlint: "dedupe" must be true, false or "template" (got ${JSON.stringify(c.dedupe)})`);
+  out.assert = normalizeAssert(c.assert);
   if (!['error', 'warn', 'never'].includes(out.failOn)) throw new Error(`renderlint: "failOn" must be error | warn | never`);
   out.lighthouse = normalizeLighthouse(c.lighthouse);
   return out;

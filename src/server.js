@@ -34,7 +34,11 @@ export function serveStatic(dir, { port = 0, spa = true, base = '/' } = {}) {
       res.writeHead(404, { 'content-type': 'text/html' });
       return existsSync(nf) ? createReadStream(nf).pipe(res) : res.end('Not found');
     }
-    res.writeHead(200, { 'content-type': TYPES[extname(found).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' });
+    // HTML gets no-cache (still revalidates every load): no-store would keep the page out of the back/forward
+    // cache, which the --ux bfcache check would blame on the page. Other files keep no-store: nothing in the
+    // checks depends on caching them, and stale assets are worse than revalidated ones.
+    const html = ['.html', '.htm'].includes(extname(found).toLowerCase());
+    res.writeHead(200, { 'content-type': TYPES[extname(found).toLowerCase()] || 'application/octet-stream', 'cache-control': html ? 'no-cache' : 'no-store' });
     createReadStream(found).pipe(res);
   });
   return new Promise((ok, fail) => {

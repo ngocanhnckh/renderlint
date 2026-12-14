@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="unsized-image,image-resolution"><title>Cross-origin sized images</title>
+<!-- Sized by a stylesheet renderlint cannot read (as if served from a CDN): unreadable CSS is treated as sized,
+     the Lighthouse stance, and position/object-fit are read from the computed style. -->
+<link rel="stylesheet" href="images-xorigin.css"><style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff}</style></head><body><h1>x</h1>
+<img id="cdnthumb" class="thumbx" src="photo-400x300.png" alt="a">
+<div style="position:relative;width:300px;height:200px"><img id="cdnabs" class="absx" src="photo-400x300.png" alt="b"></div>
+</body></html>
