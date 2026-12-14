@@ -179,6 +179,8 @@ export async function check(options = {}) {
   const log = options.log || (() => {});
   const { config: fileConfig } = options.configFile === false ? { config: normalize({ ...DEFAULTS }, cwd) } : await loadConfig(cwd, options.configFile);
   const config = normalize({ ...fileConfig, ...stripUndefined(options.config || {}), rules: { ...fileConfig.rules, ...((options.config || {}).rules || {}) } }, cwd);
+  // The "--cpu-throttle without --ux" warning can only be decided after the merge (ux may come from the config file).
+  if (options.cpuThrottleCli && !config.ux) console.warn('renderlint: --cpu-throttle applies to the --ux performance checks; without --ux it does nothing.');
   const started = Date.now();
   const targets = options.targets || (options.url ? [options.url] : []);
   // SSR apps fetch on the server: a server renderlint starts gets the preload that serves "mock" there too.
