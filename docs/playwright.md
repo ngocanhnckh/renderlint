@@ -19,7 +19,7 @@ Import `test` from `./fixtures` in your specs. If they already use a custom fixt
 reporter: [['list'], ['@yitec/renderlint/playwright/reporter']],
 ```
 
-Run your suite as usual (`npx playwright test`). The reporter merges every worker's findings into one renderlint report: `.renderlint/report.json`, `report.md` and screenshots. It prints the report after the run and fails the run on errors (`failOn`).
+Run your suite as usual (`npx playwright test`). The reporter merges every worker's findings into one renderlint report: `.renderlint/report.json`, `report.md`, `report.html` and screenshots. It prints the report after the run and fails the run on errors (`failOn`).
 
 The module never imports `@playwright/test` itself; it extends the `test` you pass, so it always uses your project's copy.
 

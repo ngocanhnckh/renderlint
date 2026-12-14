@@ -8,7 +8,7 @@ import { launchBrowser, reachApp } from './browser.js';
 import { serveStatic, startAndWait, waitForUrl, probe } from './server.js';
 import { runChecks, pruneScreens } from './runner.js';
 import { trackProgress, readBaseline, baselinePath, applyBaseline, relPath } from './baseline.js';
-import { mergeIssues, formatPretty, formatMarkdown, formatGithub } from './report.js';
+import { mergeIssues, formatPretty, formatMarkdown, formatGithub, formatHtml } from './report.js';
 import { applyAssertions } from './assertions.js';
 import { scanSources } from './scan.js';
 import { serverPlan } from './server-plan.js';
@@ -18,7 +18,7 @@ import { startCoverage, finishCoverage } from './routes/index.js';
 
 export { RULES, RULE_IDS } from './rules-meta.js';
 export { analyzerSource } from './analyzer/bundle.js';
-export { formatPretty, formatMarkdown, formatGithub };
+export { formatPretty, formatMarkdown, formatGithub, formatHtml };
 
 function htmlFilesIn(dir, max = 50) {
   const out = [];
@@ -275,6 +275,7 @@ export async function check(options = {}) {
     mkdirSync(config.outputDir, { recursive: true });
     writeFileSync(join(config.outputDir, 'report.json'), JSON.stringify({ ok: result.ok, stats, pages, issues, ...(assertionResults.length ? { assertions: assertionResults } : {}), ...(cov ? { coverage: cov } : {}), ...(result.roleCoverage ? { roleCoverage: result.roleCoverage } : {}) }, null, 2));
     writeFileSync(join(config.outputDir, 'report.md'), formatMarkdown(result));
+    writeFileSync(join(config.outputDir, 'report.html'), formatHtml(result, { cwd }));
     if (config.screenshots) pruneScreens(join(config.outputDir, 'screens'), { since: started - 2000, pages, all: !!config.crawl }); // 2s: file times rounded to the second
     return result;
   } finally {
