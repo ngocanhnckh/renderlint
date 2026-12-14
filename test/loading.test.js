@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
+import { serveStatic } from '../src/server.js';
 import { testValue } from '../src/ux.js';
 import { emptyLists } from '../src/waiting.js';
 
@@ -67,6 +68,9 @@ test('--ux: each kind of action is clicked and judged', async () => {
   assert.deepEqual(labels('double-submit'), ['Save changes'], all);
   assert.deepEqual(labels('dead-control'), ['Export CSV'], all);
   assert.deepEqual(labels('ui-freeze'), ['Generate report'], all);
+  const freeze = by('ui-freeze')[0];
+  assert.match(freeze.message, /\/report\.js ran 0\.7s of it/, all); // the handler lives in the external report.js
+  assert.ok(freeze.details.scripts.every((s) => s.url), JSON.stringify(freeze.details.scripts)); // URL-less (injected) scripts are dropped
   assert.deepEqual(labels('error-feedback'), ['Refresh', 'Save changes'], all);
   assert.ok(by('error-feedback').every((i) => /HTTP 500/.test(i.message)), all);
   assert.deepEqual(by('loading-state'), [], all); // the page's own load shows a skeleton
@@ -94,6 +98,63 @@ test('--ux: main content behind a 4.5s request is slow-render; a mock can delay 
   assert.equal(slow.length, 1, dump(res));
   assert.ok(slow[0].details.lcpMs > 4000);
   assert.deepEqual(found(res).filter((i) => i.rule === 'loading-state'), [], dump(res)); // it shows a skeleton
+});
+
+test('--ux: a script that freezes the load: ui-freeze names the file and function', async () => {
+  const res = await run('freeze-script.html', { ux: true });
+  const f = found(res).filter((i) => i.rule === 'ui-freeze');
+  assert.equal(f.length, 1, dump(res));
+  assert.match(f[0].message, /freeze-lib\.js/);
+  assert.match(f[0].message, /buildSearchIndex/);
+  assert.match(f[0].message, /on the load event/);
+  assert.ok(f[0].details.scripts.every((s) => s.url), JSON.stringify(f[0].details.scripts)); // injected scripts can't be blamed
+});
+
+test('--ux: a freeze whose time is all in builtins (JSON.parse/sort): the caller is named, not the builtin', async () => {
+  const res = await run('freeze-builtins.html', { ux: true });
+  const f = found(res).filter((i) => i.rule === 'ui-freeze');
+  assert.equal(f.length, 1, dump(res));
+  assert.match(f[0].message, /indexCustomers in \/freeze-builtins\.js/, dump(res));
+  assert.doesNotMatch(f[0].message, /JSON\.parse|\bsort\b(?!\s+(await|chunks|virtualized))/);
+});
+
+test('--ux: main content behind a slow request: slow-render names the LCP element', async () => {
+  const res = await run('slow-hero.html', { ux: true, mock: { '**/slow.json': { json: { summary: 'This month you processed 1,204 orders from 312 customers, with revenue up 12% on last month. Refunds stayed under 2% and the average order value rose to $40.04. Your top region was the Pacific Northwest.' }, delay: 4500 } } });
+  const slow = found(res).filter((i) => i.rule === 'slow-render');
+  assert.equal(slow.length, 1, dump(res));
+  assert.equal(slow[0].selector, '#summary');
+});
+
+test('--ux: heavy main-thread work on load stays under the freeze bar unthrottled, and crosses it with cpuThrottle: 4', async () => {
+  // Calibrate the fixture's fixed amount of work for this machine: time the unthrottled loop and
+  // pick iterations targeting ~250ms (clearly under the 500ms freeze bar), so at 4x the same work
+  // is clearly over it even on a slower CI box.
+  const iters = await (async () => {
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      const ms = await page.evaluate(() => {
+        const t0 = performance.now();
+        let h = 0; for (let i = 0; i < 1e7; i++) h = (h * 31 + i) | 0;
+        return performance.now() - t0;
+      });
+      return Math.round(1e7 * 250 / ms);
+    } finally { await ctx.close(); }
+  })();
+  const srv = await serveStatic(dir);
+  const runHeavy = (extra) => check({
+    targets: [`${srv.url}/heavy.html?n=${iters}`], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+    config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, ...extra },
+  });
+  try {
+    const plain = await runHeavy({ ux: true });
+    assert.deepEqual(found(plain).filter((i) => i.rule === 'ui-freeze'), [], dump(plain));
+    const res = await runHeavy({ ux: true, cpuThrottle: 4 });
+    const f = found(res).filter((i) => i.rule === 'ui-freeze');
+    assert.equal(f.length, 1, dump(res));
+    assert.match(f[0].message, /CPU slowed 4x/);
+    assert.equal(f[0].details.cpuThrottle, 4);
+  } finally { await srv.close(); }
 });
 
 test('test data for forms', () => {

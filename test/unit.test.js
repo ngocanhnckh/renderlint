@@ -41,6 +41,16 @@ test('config normalizes viewports and severities', () => {
   assert.throws(() => normalize({ ...DEFAULTS, rules: { contrast: 'loud' } }));
 });
 
+test('config validates cpuThrottle: a number from 1 (off) to 20, or false for off', () => {
+  assert.equal(normalize({ ...DEFAULTS }).cpuThrottle, 1);
+  assert.equal(normalize({ ...DEFAULTS, cpuThrottle: '4' }).cpuThrottle, 4);
+  assert.equal(normalize({ ...DEFAULTS, cpuThrottle: false }).cpuThrottle, 1);
+  assert.throws(() => normalize({ ...DEFAULTS, cpuThrottle: 0 }));
+  assert.throws(() => normalize({ ...DEFAULTS, cpuThrottle: 21 }));
+  assert.throws(() => normalize({ ...DEFAULTS, cpuThrottle: 'fast' }));
+  assert.throws(() => normalize({ ...DEFAULTS, cpuThrottle: true }), /false for off/);
+});
+
 test('similar findings in repeated cards are grouped', () => {
   const config = normalize({ ...DEFAULTS });
   const mk = (n, vp) => ({ rule: 'contrast', message: `Low text contrast: 3.${n}:1`, selector: `main > div.card:nth-of-type(${n}) > span`, page: '/', viewport: vp });

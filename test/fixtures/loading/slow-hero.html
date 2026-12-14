@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Report</title><link rel="stylesheet" href="_style.css"></head>
+<body><main><h1>Report</h1>
+<!-- The defect: the page's largest content (the summary paragraph in #report) only appears after a slow request.
+     Today slow-render is reported on "body"; it should name the LCP element (#report p), box it in the screenshot,
+     and say it arrived with slow.json. -->
+<div class="card" id="report" style="min-height:420px"><div class="bone"></div><div class="bone"></div></div>
+</main>
+<script>
+fetch('slow.json').then((r) => r.json()).then((d) => {
+  document.getElementById('report').innerHTML = '<p id="summary" style="font-size:22px">' + d.summary + '</p>';
+});
+</script>
+</body></html>
