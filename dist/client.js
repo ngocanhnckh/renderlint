@@ -1827,8 +1827,11 @@ RL.rule({
       // nothing can shift): Gatsby's aria-hidden sizer SVG, inline icons.
       if (tag === 'IMG' && /^data:/i.test(el.getAttribute('src') || '')) continue;
       if (tag === 'VIDEO' && /^data:/i.test(el.getAttribute('poster') || '')) continue;
-      // Decorative images marked for assistive tech only (Gatsby's image
-      // sizer is one): not shown to anyone, so a shift does not matter.
+      // Decorative images (aria-hidden / role=presentation with an empty alt)
+      // are skipped on request, to keep the noise down — a deliberate blind
+      // spot: they are visible to sighted users and loading them can shift the
+      // layout. Gatsby's aria-hidden sizer needs no special case here: its src
+      // is a data: URI, already skipped above.
       if (tag === 'IMG' && (el.getAttribute('aria-hidden') === 'true' || el.getAttribute('role') === 'presentation') && el.getAttribute('alt') === '') continue;
       const size = imageContentSize(el);
       if (Math.max(size.w, size.h) < 48) continue;
@@ -1890,7 +1893,9 @@ function hasLazySrcAttribute(el) {
   return el.getAttributeNames().some((n) => /^data-lazy/i.test(n));
 }
 
-// Classic 1x1 spacer/tracking-pixel file names.
+// Classic 1x1 spacer/tracking-pixel file names. A real photo, logo or chart
+// can carry one of these names (transparent-logo.png, dot-matrix-chart.png,
+// clear-skies.jpg), so the match only counts when the file is tiny in fact.
 const SPACER_SRC = /(^|[\/._-])(spacer|blank|clear|transparent|tracking|dot|1x1)([\/._-]|$)/i;
 
 RL.rule({
@@ -1902,10 +1907,13 @@ RL.rule({
     for (const el of ctx.elements) {
       if (el.tagName !== 'IMG' || !RL.isVisible(el) || !el.naturalWidth || !el.naturalHeight) continue;
       if (RL.isIgnored(el, 'image-resolution') || isSvgImage(el)) continue;
-      // A tracking pixel or 1px-stretch spacer (natural size <= 2px on an axis,
-      // or a classic spacer file name) is scaled on purpose: nothing to resolve.
+      // A tracking pixel or 1px-stretch spacer (natural size <= 2px on an axis)
+      // is scaled on purpose: nothing to resolve. A spacer-style file name is
+      // only excused when the file is tiny in fact (both axes <= 32px) — a real
+      // asset named transparent-logo.png, upscaled, must still be judged.
       const src = el.currentSrc || el.getAttribute('src') || '';
-      if (el.naturalWidth <= 2 || el.naturalHeight <= 2 || SPACER_SRC.test(src)) continue;
+      if (el.naturalWidth <= 2 || el.naturalHeight <= 2) continue;
+      if (el.naturalWidth <= 32 && el.naturalHeight <= 32 && SPACER_SRC.test(src)) continue;
       if (hasLazySrcAttribute(el)) continue;
       const s = RL.cs(el);
       if (/pixelated|crisp-edges/.test(s.imageRendering)) continue;
