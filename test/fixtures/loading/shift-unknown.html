@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><link rel="stylesheet" href="_style.css"></head>
+<body><main><h1>Orders</h1>
+<div class="card" id="list"><table><tbody><tr><td>#1</td><td>Ada Byrne</td></tr><tr><td>#2</td><td>Kenji Mori</td></tr><tr><td>#3</td><td>Lena Fox</td></tr><tr><td>#4</td><td>Omar Haddad</td></tr></tbody></table></div><div class="card"><p>Need help? Contact support.</p></div>
+</main>
+<script>
+// The banner is inserted and then removes itself before renderlint looks: nothing in the layout
+// explains the shift, so the finding must say the cause could not be determined rather than guess.
+fetch('orders.json').then((r) => r.json()).then(() => {
+  const b = document.createElement('div');
+  b.className = 'card';
+  b.style.height = '360px';
+  b.innerHTML = '<h2>Flash notice</h2>';
+  document.querySelector('main').insertBefore(b, document.getElementById('list'));
+  setTimeout(() => b.remove(), 30);
+});
+</script>
+</body></html>

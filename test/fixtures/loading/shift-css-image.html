@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><link rel="stylesheet" href="_style.css"></head>
+<body><main><h1>Orders</h1>
+<!-- The container that grows (#promo) holds a 32x32 logo sized by CSS; the growth comes from the
+     inserted text, not the image. renderlint must name the growing container but must not blame
+     the logo as "unsized media". -->
+<div id="promo"><img alt="logo" style="width:32px;height:32px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' fill='%232563eb'/%3E%3C/svg%3E"></div>
+<div class="card" id="list"><table><tbody><tr><td>#1</td><td>Ada Byrne</td></tr><tr><td>#2</td><td>Kenji Mori</td></tr><tr><td>#3</td><td>Lena Fox</td></tr><tr><td>#4</td><td>Omar Haddad</td></tr></tbody></table></div><div class="card"><p>Need help? Contact support.</p></div>
+</main>
+<script>
+fetch('orders.json').then((r) => r.json()).then(() => { document.getElementById('promo').innerHTML += '<div class="card" style="height:360px"><h2>New: bulk export</h2></div>'; });
+</script>
+</body></html>

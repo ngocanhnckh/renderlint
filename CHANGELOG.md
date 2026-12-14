@@ -2,9 +2,12 @@
 
 ## Unreleased
 
-### The UX pass
+### UX
 
 - New rule `bfcache` (warn, `--ux`): Back reloads the page instead of restoring it from the browser's back/forward cache, so the user waits and loses scroll position, filters and form state. `--ux` navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache). Only the blocker a current Chrome really acts on is reported: the page is sent with `Cache-Control: no-store` and changes a cookie on every view (`CacheControlNoStoreCookieModified`) — drop `no-store` on the HTML where you can (`no-cache` still revalidates) and don't change cookies on every page view. Reasons that don't keep a current Chrome out of the cache (an `unload` handler, `no-store` alone, open connections) and reasons outside the page's control (the test environment itself, a headless browser) are not reported. Chromium is now launched without Playwright's `--disable-back-forward-cache` flag so the reasons reflect real browsers, and renderlint's own static server sends `no-cache` (not `no-store`) for HTML so it never puts the checked page out of the cache itself.
+- `layout-shift` now names what moved and why: the element that grew or was inserted above it, unsized media behind the growth (probed with a temporary `contain: size`, so a CSS height from any selector is never blamed), or a web font that finished loading at that moment and is used by the moved element. When nothing explains the shift, it says so instead of guessing.
+- `slow-render` names and boxes its element instead of blaming `body`: the finding is on the Largest Contentful Paint element (its text, or its image URL), with `details.lcpElement`. `ui-freeze` names the culprit when the browser can: the script file and function that blocked the main thread (Long Animation Frames script attribution, plus a CPU profile of the load), with `details.scripts` — "buildSearchIndex in /freeze-lib.js ran 0.7s of it on the load event" instead of only a duration.
+- The load profile attributes each sample to the nearest frame in the page's own code instead of the leaf, so a function whose time is all in builtins (JSON.parse, sort) is named, not the builtin. The LCP element's box is re-measured at screenshot time (its rect at LCP time can be stale), the element is selected exactly as the analyzer names it, and `slow-render` (plus a freeze while the page loads) matches baselines as a page-level finding, independent of the page's copy — while a freeze on a specific control keeps keying on that control, so a fixed freeze can't hide a new one elsewhere.
 
 ### Adopting it on an existing app
 
@@ -14,6 +17,7 @@
 
 ### Phones
 
+- New option `cpuThrottle` (`--cpu-throttle <rate>`, default `1`, off): slows the CPU for the whole UX pass (page-load and per-action measurements) on phone-width viewports (≤ 480px), so work that takes 200ms on a laptop is judged by what it costs a mid-range phone. `4` matches Lighthouse's mobile preset; `false` means off. `ui-freeze` and `slow-render` findings say when the measurement was throttled and record the rate in `details.cpuThrottle`. Desktop viewports stay unthrottled. Not available when the browser is shared over CDP or on non-Chromium browsers: the checks then run unthrottled, with a one-time note in the log.
 - New rule `crushed-text` (error): an ordinary word that is wider than its box, so it breaks mid-word across lines. The usual cause is a table squeezed onto a phone with `overflow-wrap: anywhere` or `hyphens: auto` on its cells. Findings are grouped per table. Not reported: hyphenation in a column wide enough for the word, URLs, IDs, code and preformatted text.
 - New rule `zoom-disabled` (error): `user-scalable=no` or `maximum-scale` under 2 in the viewport meta, which stops people zooming in on phones (WCAG 1.4.4).
 - New rule `input-zoom` (warn): at phone width, a text field, textarea or select the page sized below 16px, which iOS Safari zooms into when tapped. Fields left at the browser's default size are not judged, since iPhones use their own default.

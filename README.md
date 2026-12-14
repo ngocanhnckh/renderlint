@@ -220,6 +220,8 @@ On a fast dev machine the API answers in 50ms, so a page with no loading state l
 
 Requests that change data (POST, PUT, PATCH, DELETE) are answered by renderlint with `200 {}` and never reach your server. Logout links and "Sign out" buttons are skipped.
 
+The `ui-freeze` and `slow-render` timings are measured unthrottled, on the machine renderlint runs on. With `--cpu-throttle 4` the whole UX pass runs with the CPU slowed 4x on phone-width viewports, matching Lighthouse's mobile preset: work that takes 200ms on a laptop blocks a mid-range phone for 800ms or more.
+
 On 75 dashboard pages (React with hooks, TanStack Query, React Router loaders, Suspense; XHR; plain HTML), 24 of them written by an agent that never saw the detector, renderlint caught every missing loading state and every click with no feedback, and never flagged a page that had one. See [docs/results.md](docs/results.md#loading-states-and---ux).
 
 ## Content you didn't render
