@@ -99,6 +99,18 @@ export const RULES = {
     summary: 'An image failed to load or has no src.',
     fix: 'Fix the path/URL (check the public/static folder and base path) or remove the image.',
   },
+  'unsized-image': {
+    severity: 'warn',
+    category: 'content',
+    summary: 'A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.',
+    fix: 'Set width and height attributes, CSS aspect-ratio, or a fixed-height container before the resource loads.',
+  },
+  'image-resolution': {
+    severity: 'warn',
+    category: 'content',
+    summary: 'A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run\'s pixel density, 1x by default).',
+    fix: 'Serve a larger image, preferably with responsive srcset width candidates sized for the rendered box.',
+  },
   'image-distortion': {
     severity: 'error',
     category: 'content',
@@ -339,6 +351,12 @@ export const RULES = {
     summary: 'After an in-app link (a client-side route change), the browser\'s Back button doesn\'t bring the previous page back: the route change replaced the history entry, so Back skips the page, or the address changes back while the page keeps showing the new one (the app ignores popstate). Checked by `--ux` on in-app links that change the route.',
     fix: 'Navigate with the router\'s own links and push navigation (`<Link>`, `router.push`, `navigate(path)`); keep `replace` for redirects. If you change the URL with `history.pushState` yourself, render the matching view on `popstate`.',
   },
+  'bfcache': {
+    severity: 'warn',
+    category: 'ux',
+    summary: 'Back reloads the page instead of restoring it from the browser\'s back/forward cache: the user waits for a full reload and loses their scroll position, filters and form state. Checked by `--ux`: it navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache). Only the blocker a current Chrome really acts on is reported: the page is sent with `Cache-Control: no-store` and changes a cookie on every view (Chrome\'s `CacheControlNoStoreCookieModified`). Reasons that don\'t keep a current Chrome out of the cache (an `unload` handler, `no-store` alone, open connections) and reasons outside the page\'s control (the test environment itself) are not reported. Pages whose no-store is deliberate are skipped: a page with a password or one-time-code field, or on an auth-style path (login, sign-in, account, checkout, banking), keeps credentials and sensitive content out of caches on purpose — the reload on Back is the price of that guarantee.',
+    fix: 'Serve the HTML without `Cache-Control: no-store` where you can (`no-cache` still revalidates on every load, so nothing goes stale), and don\'t set or change cookies on every page view: set the cookie once (on login) instead of refreshing it on each visit. It is not always your own code: a third-party script that writes a first-party cookie on every view (analytics, a tag manager) blocks restoration the same way. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything. If the page must stay `no-store` (sensitive data), the reload on Back is the price of that guarantee.',
+  },
   'popup-obscured': {
     severity: 'error',
     category: 'overlap',
@@ -392,6 +410,12 @@ export const RULES = {
     category: 'runtime',
     summary: 'A same-origin stylesheet, script, font or image request failed (404/500), or a web font failed to load.',
     fix: 'Fix the asset path or remove the reference.',
+  },
+  lighthouse: {
+    severity: 'warn',
+    category: 'accessibility',
+    summary: 'A Lighthouse audit failed (SEO, best practices, accessibility): checks renderlint doesn\'t run itself (document title, meta description, link text, heading order, ARIA…). The finding names its audit in `details.audit`.',
+    fix: 'Fix what the audit\'s message describes; the "learn more" link in it goes to Lighthouse\'s own explanation. An audit that fires wrongly for the app can be skipped in the config: `lighthouse: { skipAudits: ["is-crawlable"] }`.',
   },
 };
 

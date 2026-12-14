@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Settings</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:900px}nav a{margin-right:12px}</style></head><body>
+<!-- A page with only warning-level findings (three dead `href="#"` links), so a default run passes (failOn: "error").
+     The team wants: "no new dead links at all" and "fail if this page has more than 1 warning of any kind",
+     LHCI-style: { "assert": { "preset": "renderlint:recommended", "assertions": { "dead-link": ["error", { "maxCount": 0 }] } } } -->
+<nav><a href="#">Profile</a><a href="#">Billing</a><a href="#">Team</a></nav>
+<h1>Settings</h1><p>Manage your account, billing and team members.</p>
+</body></html>

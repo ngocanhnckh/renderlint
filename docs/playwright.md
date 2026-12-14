@@ -19,7 +19,7 @@ Import `test` from `./fixtures` in your specs. If they already use a custom fixt
 reporter: [['list'], ['@yitec/renderlint/playwright/reporter']],
 ```
 
-Run your suite as usual (`npx playwright test`). The reporter merges every worker's findings into one renderlint report: `.renderlint/report.json`, `report.md` and screenshots. It prints the report after the run and fails the run on errors (`failOn`).
+Run your suite as usual (`npx playwright test`). The reporter merges every worker's findings into one renderlint report: `.renderlint/report.json`, `report.md`, `report.html` and screenshots. It prints the report after the run and fails the run on errors (`failOn`).
 
 The module never imports `@playwright/test` itself; it extends the `test` you pass, so it always uses your project's copy.
 
@@ -53,7 +53,7 @@ The module never imports `@playwright/test` itself; it extends the `test` you pa
 |---|---|---|
 | `auto` | `'visits'` | `'visits'`: end-of-test check plus replay of every visited URL. `'end'`: end-of-test check only. `false`: only explicit `renderlint()` calls. |
 | `role` | the project name | Name in the report, and what identical states are grouped by. One Playwright project per role works out of the box. |
-| `failTests` | `false` | Also fail the test itself on errors. By default tests keep their result and the reporter fails the run. |
+| `failTests` | `false` | Also fail the test itself on errors, or on a failed error-level `assert` budget (a passing budget lets the test pass). The `assert` preset and bare-level assertions apply first: `renderlint:strict` makes every finding fail the test, and an `off` assertion drops a finding from the count. By default tests keep their result and the reporter fails the run. |
 | `checkFailed` | `false` | Also check the end state of failed tests. |
 | `replayMocks` | `true` | Replay the JSON responses the test received when re-opening visited URLs. |
 | any renderlint key | | `viewports`, `rules`, `ignore`, `stress`, `sweep`… `renderlint.config.*` is read too. |

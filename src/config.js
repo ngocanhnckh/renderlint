@@ -3,7 +3,9 @@ import { availableParallelism, freemem, platform } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RULES } from './rules-meta.js';
+import { normalizeAssert } from './assertions.js';
 import { normalizeAuth, forgeJwt } from './auth.js';
+import { normalizeLighthouse } from './lighthouse.js';
 
 
 // Half the CPU cores, 3 to 4 (each extra one finishes sooner but holds about 180 MB more at once; the CPU
@@ -38,6 +40,7 @@ export const DEFAULTS = {
   viewports: [375, 768, 1280],
   colorSchemes: 'auto',    // 'auto' (light + dark if the app has dark-mode CSS) | ['light'] | ['light','dark']
   rules: {},               // { "line-length": "off", "tap-target": "error" }
+  assert: undefined,       // LHCI-style budgets: { preset: "renderlint:recommended", assertions: { "dead-link": ["error", { "maxCount": 0 }], "*": ["warn", { "maxCount": 3 }] } }
   ignore: [],              // [{ rule: "contrast", selector: ".legal" }]
   failOn: 'error',         // 'error' | 'warn' | 'never'
   screenshots: true,
@@ -65,6 +68,7 @@ export const DEFAULTS = {
   menus: true,             // open each menu / dropdown trigger on the page and check that what opens can be seen (popup-obscured)
   loading: true,           // reload each page with its data requests held (a slow network) and check it shows a loading state (loading-state)
   ux: false,               // the UX pass (--ux): click every kind of button, tab, link and form on each page and check how it responds; or { maxActions, mutations: 'mock' | 'allow' }
+  lighthouse: false,       // the Lighthouse pass (--lighthouse): merge Lighthouse's SEO / best-practices / accessibility audits; needs npm i -D lighthouse; or { categories, onlyAudits, skipAudits }
   cpuThrottle: 1,          // CPU slowdown for --ux performance checks on phone-width viewports; 1: off, 4: Lighthouse mobile
   cdp: null,               // "http://host:9222": use a running Chromium over CDP instead of launching one (also RENDERLINT_CDP)
   timeout: 30000,
@@ -182,7 +186,9 @@ export function normalize(c, cwd = process.cwd()) {
   if (out.dedupe === 'true' || out.dedupe === 'identical' || out.dedupe === undefined) out.dedupe = true;
   if (out.dedupe === 'false' || out.dedupe === 'off') out.dedupe = false;
   if (![true, false, 'template'].includes(out.dedupe)) throw new Error(`renderlint: "dedupe" must be true, false or "template" (got ${JSON.stringify(c.dedupe)})`);
+  out.assert = normalizeAssert(c.assert);
   if (!['error', 'warn', 'never'].includes(out.failOn)) throw new Error(`renderlint: "failOn" must be error | warn | never`);
+  out.lighthouse = normalizeLighthouse(c.lighthouse);
   return out;
 }
 

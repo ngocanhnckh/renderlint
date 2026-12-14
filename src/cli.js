@@ -42,13 +42,16 @@ Options
   --no-loading           don't reload pages with their API requests held to check loading states
   --ux                   deep UX pass: click every kind of button, tab, link and form (test data) on each page and
                          check how it responds: feedback, freezes over 500ms, failed requests, double submits
+  --lighthouse           also run Lighthouse's SEO, best-practices and accessibility audits and merge them into the
+                         report (needs npm i -D lighthouse; performance is left out: dev-server numbers mislead)
   --cpu-throttle <rate>  slow CPU for --ux performance checks on phone widths (1–20; 4 matches Lighthouse mobile);
                          the whole UX pass runs throttled, page load and every action check
   --cdp <url>            use a running Chromium over CDP (http://host:9222) instead of launching one; or RENDERLINT_CDP
   --concurrency <n>      browser contexts (page × viewport × color scheme) checked at once
   --dedupe template|off  share checks between pages that render alike (default: identical renderings only)
   --fail-on error|warn|never
-  --format pretty|json|md|github
+  --format pretty|json|md|github|html
+  --embed-screenshots    --format html: inline screenshots as data: URIs (default: paths relative to .renderlint/)
   --no-screenshots       skip annotated screenshots
   --no-scan              skip the static source scan
   --out <dir>            where to write reports and screenshots (default .renderlint)
@@ -84,12 +87,12 @@ export async function main(argv) {
   const options = {
       serve: { type: 'string' }, url: { type: 'string' }, base: { type: 'string' }, pages: { type: 'string' }, crawl: { type: 'boolean' }, 'no-crawl': { type: 'boolean' },
       'max-pages': { type: 'string' }, viewports: { type: 'string' }, dark: { type: 'boolean' }, light: { type: 'boolean' },
-      rules: { type: 'string' }, stress: { type: 'string' }, 'fail-on': { type: 'string' }, format: { type: 'string' }, json: { type: 'boolean' },
+      rules: { type: 'string' }, stress: { type: 'string' }, 'fail-on': { type: 'string' }, format: { type: 'string' }, json: { type: 'boolean' }, 'embed-screenshots': { type: 'boolean' },
       'no-screenshots': { type: 'boolean' }, 'no-stress': { type: 'boolean' }, 'no-scan': { type: 'boolean' }, config: { type: 'string' }, quiet: { type: 'boolean', short: 'q' },
       verbose: { type: 'boolean' }, 'max-per-rule': { type: 'string' }, out: { type: 'string' },
       globals: { type: 'string', multiple: true }, stories: { type: 'string' },
       sweep: { type: 'string' }, 'no-sweep': { type: 'boolean' }, 'no-stress-data': { type: 'boolean' }, concurrency: { type: 'string' }, dedupe: { type: 'string' }, cdp: { type: 'string' }, 'no-loading': { type: 'boolean' }, ux: { type: 'boolean' }, 'cpu-throttle': { type: 'string' },
-      'no-routes': { type: 'boolean' }, 'no-baseline': { type: 'boolean' }, 'per-route': { type: 'string' }, 'min-coverage': { type: 'string' }, 'coverage-baseline': { type: 'string' },
+      'no-routes': { type: 'boolean' }, 'no-baseline': { type: 'boolean' }, 'per-route': { type: 'string' }, 'min-coverage': { type: 'string' }, 'coverage-baseline': { type: 'string' }, lighthouse: { type: 'boolean' },
   };
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, strict: false, options });
   const unknown = Object.keys(values).filter((k) => !(k in options));
@@ -113,7 +116,7 @@ export async function main(argv) {
     failOn: values['fail-on'], screenshots: values['no-screenshots'] ? false : undefined, outputDir: values.out,
     sweep: values['no-sweep'] ? false : values.sweep, stressData: values['no-stress-data'] ? false : undefined,
     concurrency: values.concurrency ? +values.concurrency : undefined, dedupe: values.dedupe, cdp: values.cdp,
-    loading: values['no-loading'] ? false : undefined, ux: values.ux ? true : undefined, cpuThrottle: values['cpu-throttle'],
+    loading: values['no-loading'] ? false : undefined, ux: values.ux ? true : undefined, cpuThrottle: values['cpu-throttle'], lighthouse: values.lighthouse ? true : undefined,
     routes: values['no-routes'] ? false : undefined,
     baseline: values['no-baseline'] ? false : undefined,
     ...(values['per-route'] || values['min-coverage'] || values['coverage-baseline'] ? { coverage: { perRoute: values['per-route'] ? +values['per-route'] : undefined, min: values['min-coverage'] ? +values['min-coverage'] : undefined, baseline: values['coverage-baseline'] } } : {}),
@@ -128,7 +131,7 @@ export async function main(argv) {
   const cpuThrottleCli = cpuThrottleRaw !== undefined && cpuThrottleRaw !== true;
   const quiet = values.quiet || format !== 'pretty';
   const log = quiet ? () => {} : (m) => process.stderr.write('\x1b[2m' + m + '\x1b[0m\n');
-  const { check, formatPretty, formatMarkdown, formatGithub } = await import('./index.js');
+  const { check, formatPretty, formatMarkdown, formatGithub, formatHtml } = await import('./index.js');
   let result;
   try {
     result = await check({ writeBaseline: cmd === 'baseline', targets: cmd === 'storybook' ? [] : positionals, storybook: cmd === 'storybook' ? { target: positionals[0], globals: values.globals, stories: values.stories ? values.stories.split(',') : undefined } : undefined, config, configFile: values.config, scan: values['no-scan'] ? false : undefined, log: values.verbose || !quiet ? log : () => {}, cpuThrottleCli });
@@ -147,9 +150,10 @@ export async function main(argv) {
       'Commit it: from now on, runs fail only on findings that are not in it. Fix the known ones over time and run `npx renderlint baseline` again to shrink it.\n');
     return 0;
   }
-  if (format === 'json') process.stdout.write(JSON.stringify({ ok: result.ok, stats: result.stats, issues: result.issues }, null, 2) + '\n');
+  if (format === 'json') process.stdout.write(JSON.stringify({ ok: result.ok, stats: result.stats, issues: result.issues, ...(result.assertions ? { assertions: result.assertions } : {}) }, null, 2) + '\n');
   else if (format === 'md') process.stdout.write(formatMarkdown(result) + '\n');
   else if (format === 'github') process.stdout.write(formatGithub(result) + '\n');
+  else if (format === 'html') process.stdout.write(formatHtml(result, { embedScreenshots: !!values['embed-screenshots'] }) + '\n');
   else process.stdout.write('\n' + formatPretty(result, { maxPerRule: values['max-per-rule'] ? +values['max-per-rule'] : 12 }) + '\n');
   return result.ok ? 0 : 1;
 }

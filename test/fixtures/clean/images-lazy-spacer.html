@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="image-resolution"><title>Lazy-load placeholders</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:900px}
+.lazy{display:block;width:100%;max-width:400px;aspect-ratio:4/3}
+.hero{width:100%;height:300px;object-fit:cover}</style></head><body>
+<h1>Spacers a lazy loader swaps out</h1>
+<!-- The maintainer's example: src is a tiny spacer, the real image is in data-src and
+     replaces it on scroll. Judging "20x15 shown at 343x300" against the spacer is a false
+     positive: the swapped-in file can be any resolution. -->
+<img class="lazy" src="photo-20x15.png" data-src="photo-800x600.png" alt="Team at the offsite">
+<img class="lazy" src="photo-20x15.png" data-srcset="photo-800x600.png 1x" alt="Deploys per week">
+<img class="lazy" src="photo-20x15.png" data-original="photo-800x600.png" alt="Revenue">
+<img class="lazy" src="photo-20x15.png" data-lazy-src="photo-800x600.png" alt="Latency">
+<img class="lazy" src="photo-20x15.png" data-lazy="photo-800x600.png" alt="Uptime">
+<!-- Classic spacer files, scaled on purpose. -->
+<img class="lazy" src="spacer-20x15.png" alt="Layout spacer">
+<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" style="width:80px;height:80px">
+</body></html>

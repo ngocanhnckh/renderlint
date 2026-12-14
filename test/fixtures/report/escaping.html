@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Report escaping</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff}.badge{display:inline-block;width:90px;white-space:nowrap;overflow:visible;border:1px solid #888;padding:2px 6px}</style></head><body>
+<!-- Example for the HTML report: real findings (overflowing badge, low contrast, emoji, placeholder text) whose element text contains markup.
+     The report must show the text literally and never execute it: a self-contained file you can open from CI artifacts safely. -->
+<h1>Orders</h1>
+<p><span class="badge">&lt;img src=x onerror=alert(1)&gt; very long customer name</span></p>
+<p style="color:#bbb">Last synced &lt;/script&gt;&lt;script&gt;alert(2)&lt;/script&gt; undefined</p>
+<button>🚀 Launch</button>
+</body></html>

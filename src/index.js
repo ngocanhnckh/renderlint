@@ -7,8 +7,10 @@ import { loadConfig, normalize, DEFAULTS } from './config.js';
 import { launchBrowser, reachApp } from './browser.js';
 import { serveStatic, startAndWait, waitForUrl, probe } from './server.js';
 import { runChecks, pruneScreens } from './runner.js';
+import { lighthousePass } from './lighthouse.js';
 import { trackProgress, readBaseline, baselinePath, applyBaseline, relPath } from './baseline.js';
-import { mergeIssues, formatPretty, formatMarkdown, formatGithub } from './report.js';
+import { mergeIssues, formatPretty, formatMarkdown, formatGithub, formatHtml } from './report.js';
+import { applyAssertions } from './assertions.js';
 import { scanSources } from './scan.js';
 import { serverPlan } from './server-plan.js';
 import { detectProject, detectWordPress, looksLikeWordPress, COMMON_PORTS } from './detect.js';
@@ -17,7 +19,7 @@ import { startCoverage, finishCoverage } from './routes/index.js';
 
 export { RULES, RULE_IDS } from './rules-meta.js';
 export { analyzerSource } from './analyzer/bundle.js';
-export { formatPretty, formatMarkdown, formatGithub };
+export { formatPretty, formatMarkdown, formatGithub, formatHtml };
 
 function htmlFilesIn(dir, max = 50) {
   const out = [];
@@ -221,7 +223,33 @@ export async function check(options = {}) {
     const abs = (p) => (/^https?:/.test(p) ? p : root + (p.startsWith('/') ? p : '/' + p));
     const runConfig0 = config.roles ? { ...config, roles: Object.fromEntries(Object.entries(config.roles).map(([n, r]) => [n, { ...r, pages: r.pages.map(abs) }])) } : config;
     const runConfig = staticFiles ? { ...runConfig0, staticBuild: true } : runConfig0; // a build renderlint serves itself: not a dev server
-    const { issues: raw, pages, roleCoverage } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
+    const { issues: raw, pages, roleCoverage, roleSessions } = await runChecks(browser, { urls, config: runConfig, log, serverLog: plan && plan.reader, coverage });
+    // The optional Lighthouse pass: SEO / best-practices / accessibility audits on the checked pages,
+    // merged into the report as `lighthouse` findings (its own rule, a warning by default).
+    // Skipped when the rule is off; the pages checked (entry pages + what the crawl found), minus any
+    // that errored or that the app didn't show this role (a guard's redirect, an "Access denied" screen).
+    // Each page is audited with the cookies of a role that actually saw it (a viewer's denied page would
+    // otherwise report the denial screen's findings on the real URL). The pass talks to the real server:
+    // renderlint's request mocks don't reach it — a page a mock answers differently there is caught by
+    // the pass's redirect check and skipped.
+    if (config.lighthouse && config.rules.lighthouse !== 'off') {
+      const seen = new Map(); // url → { status, session } of a role the app showed the page to
+      const skipped = new Set(); // pages a run visited but no role was shown (denied, a guard's redirect)
+      for (const p of pages) {
+        if (p.quick || p.status === undefined) continue; // quick check, or a UI state (its base page is in the list)
+        const st = p.status;
+        if (st.error || st.authRequired || st.denied || st.notShown) { if (st.authRequired || st.denied || st.notShown) skipped.add(p.url); continue; }
+        if (!seen.has(p.url)) seen.set(p.url, { status: st, session: (roleSessions || {})[p.role || ''] || null });
+      }
+      for (const url of skipped) if (!seen.has(url)) log(`  lighthouse pass: skipped ${url} (no role was shown it)`);
+      if (Object.keys(config.mock || {}).length || (config.mockFrom || []).length) {
+        log('  lighthouse pass: `mock`/`mockFrom` are configured; the pass audits the unmocked page, so its findings reflect the real server\'s responses, not the mocks.');
+      }
+      const lhUrls = Array.from(seen, ([url, v]) => ({ url, ...v }));
+      const { findings } = await lighthousePass({ urls: lhUrls, config: { ...runConfig, browser }, log, _import: options._lighthouseImport, _browser: options._lighthouseBrowser });
+      const firstVp = config.viewports[0];
+      for (const { pageUrl, ...issue } of findings) raw.push({ ...issue, page: pathLabel(pageUrl), viewport: firstVp.width, scheme: 'light' });
+    }
     let scanned = [];
     const doScan = options.scan !== undefined ? options.scan : config.scan && !options.storybook && !targets.some((t) => /^https?:/.test(t));
     if (doScan) { const wp = detectWordPress(cwd); scanned = scanSources({ cwd, dirs: config.scanDirs, rules: config.rules, wordpress: !!wp && wp.kind !== 'site' }); }
@@ -229,7 +257,7 @@ export async function check(options = {}) {
     const inSource = new Set(scanned.filter((i) => i.rule === 'native-dialog').map((i) => i.file.replace(/\\/g, '/') + ':' + i.line));
     const dialogLine = (i) => { const m = ((i.details && i.details.at) || '').match(/^(?:https?:\/\/[^/]+)?\/?([^?#]*?)(?:\?[^:]*)?:(\d+):\d+$/); return m ? m[1] + ':' + m[2] : null; };
     const kept = inSource.size ? raw.filter((i) => i.rule !== 'native-dialog' || !inSource.has(dialogLine(i))) : raw;
-    const issues = mergeIssues([...kept, ...scanned], config);
+    let issues = mergeIssues([...kept, ...scanned], config);
     const schemes = Array.from(new Set(raw.map((i) => i.scheme).filter(Boolean)));
     const stats = {
       errors: issues.filter((i) => i.severity === 'error').reduce((n, i) => n + (i.count || 1), 0),
@@ -246,19 +274,35 @@ export async function check(options = {}) {
     const bl = options.writeBaseline ? null : readBaseline(baselinePath(config, cwd));
     if (bl) {
       const b = applyBaseline(issues, bl, checkedPages, { sourceScan: !!doScan });
-      stats.errors = issues.filter((i) => i.severity === 'error' && !i.known).reduce((n, i) => n + (i.count || 1), 0);
-      stats.warnings = issues.filter((i) => i.severity === 'warn' && !i.known).reduce((n, i) => n + (i.count || 1), 0);
       stats.baseline = { file: relPath(b.file, cwd), known: b.known, fixed: b.fixed };
     }
+    // LHCI-style assertions: re-sever findings (bare-level assertions > rules > preset) and check count budgets
+    // after the baseline, so only findings not in it count.
+    let assertionResults = [];
+    if (config.assert) {
+      const a = applyAssertions(issues, config);
+      issues = a.issues;
+      assertionResults = a.results;
+      stats.assertions = { preset: config.assert.preset, failed: assertionResults.filter((r) => !r.passed).length, total: assertionResults.length };
+    }
+    stats.errors = issues.filter((i) => i.severity === 'error' && !i.known).reduce((n, i) => n + (i.count || 1), 0);
+    stats.warnings = issues.filter((i) => i.severity === 'warn' && !i.known).reduce((n, i) => n + (i.count || 1), 0);
     const cov = coverage ? finishCoverage(coverage, { pages, issues, config }) : null;
     if (cov) stats.coverage = { urls: cov.urls, routes: cov.routes, percent: cov.percent, counts: cov.counts };
     const result = { ok: config.failOn === 'never' ? true : config.failOn === 'warn' ? stats.errors + stats.warnings === 0 : stats.errors === 0, issues, pages, stats, config, coverage: cov };
+    if (assertionResults.length) {
+      result.assertions = assertionResults;
+      // a failed error-level budget fails the run, even when failOn would let warnings pass; a failed
+      // warn-level budget fails it too under failOn: "warn" (budgets only gate; findings are not re-severed)
+      if (config.failOn !== 'never' && assertionResults.some((r) => !r.passed && (r.level === 'error' || (r.level === 'warn' && config.failOn === 'warn')))) result.ok = false;
+    }
     // what each role was shown, page by page (and what the runtime route discovery skipped)
     if (roleCoverage && (roleCoverage.pages || roleCoverage.framework || roleCoverage.skipped.length || roleCoverage.overLimit)) result.roleCoverage = roleCoverage;
     if (cov && cov.gate.length) result.ok = false;
     mkdirSync(config.outputDir, { recursive: true });
-    writeFileSync(join(config.outputDir, 'report.json'), JSON.stringify({ ok: result.ok, stats, pages, issues, ...(cov ? { coverage: cov } : {}), ...(result.roleCoverage ? { roleCoverage: result.roleCoverage } : {}) }, null, 2));
+    writeFileSync(join(config.outputDir, 'report.json'), JSON.stringify({ ok: result.ok, stats, pages, issues, ...(assertionResults.length ? { assertions: assertionResults } : {}), ...(cov ? { coverage: cov } : {}), ...(result.roleCoverage ? { roleCoverage: result.roleCoverage } : {}) }, null, 2));
     writeFileSync(join(config.outputDir, 'report.md'), formatMarkdown(result));
+    writeFileSync(join(config.outputDir, 'report.html'), formatHtml(result, { cwd }));
     if (config.screenshots) pruneScreens(join(config.outputDir, 'screens'), { since: started - 2000, pages, all: !!config.crawl }); // 2s: file times rounded to the second
     return result;
   } finally {
@@ -269,3 +313,6 @@ export async function check(options = {}) {
 }
 
 function stripUndefined(o) { return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)); }
+
+// The page label a Lighthouse finding without a node belongs under ("/pricing", or the full URL when external).
+function pathLabel(url) { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } }

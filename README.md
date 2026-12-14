@@ -106,7 +106,7 @@ npx renderlint --ux                             # also click through every page:
 npx renderlint explain contrast                 # what a rule means and how to fix it
 ```
 
-The output is plain text that agents can read; `--json`, `--format md` and `--format github` (PR annotations) are also available. Every run writes `.renderlint/report.json`, `.renderlint/report.md` and annotated screenshots to `.renderlint/screens/`.
+The output is plain text that agents can read; `--json`, `--format md`, `--format github` (PR annotations) and `--format html` (with `--embed-screenshots` to inline the screenshots as data: URIs, one fully self-contained file) are also available. Every run writes `.renderlint/report.json`, `.renderlint/report.md`, `.renderlint/report.html` and annotated screenshots to `.renderlint/screens/`.
 
 It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt, Svelte/SvelteKit, Astro, Angular, Solid, Qwik, Remix, WordPress, plain HTML.
 
@@ -124,7 +124,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 
 ## What it catches
 
-63 rules, tuned so that a finding is almost always a real defect.
+69 rules, tuned so that a finding is almost always a real defect.
 
 | What you see | renderlint rule |
 |---|---|
@@ -142,10 +142,10 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 | A dropdown arrow on the border, a checkbox floating above its label, an icon over the placeholder, a squashed input, mismatched heights | `dropdown-arrow`, `checkbox-layout`, `input-icon-overlap`, `squashed-control`, `control-height-mismatch`, `icon-misaligned` |
 | 🚀✨✅ emoji instead of a proper icon set | `emoji` (rendered DOM and source files) |
 | `undefined`, `NaN`, `[object Object]`, `Invalid Date`, lorem ipsum | `placeholder-text` |
-| Broken or stretched images, giant unsized SVG icons | `broken-image`, `image-distortion`, `oversized-icon` |
+| Images that shift layout while loading, look blurry when enlarged, are broken or stretched, giant unsized SVG icons | `unsized-image`, `image-resolution`, `broken-image`, `image-distortion`, `oversized-icon` |
 | `alert("Saved!")`, `confirm("Delete?")` instead of the app's own toast or modal | `native-dialog` |
 | A card that stays blank while its data loads, then pops in; content that jumps when it arrives | `loading-state`, `layout-shift` |
-| With `--ux`: a click with no response for a second, a failed save nobody is told about, a double submit, a dead button, a freeze, an empty list with no message, a modal that ignores Escape, a Back button that doesn't go back | `action-feedback`, `error-feedback`, `double-submit`, `dead-control`, `ui-freeze`, `slow-render`, `empty-state`, `dialog-focus`, `back-navigation` |
+| With `--ux`: a click with no response for a second, a failed save nobody is told about, a double submit, a dead button, a freeze, an empty list with no message, a modal that ignores Escape, a Back button that doesn't go back or (a page sent with `Cache-Control: no-store` that also changes a cookie on every view) reloads it instead of restoring it | `action-feedback`, `error-feedback`, `double-submit`, `dead-control`, `ui-freeze`, `slow-render`, `empty-state`, `dialog-focus`, `back-navigation`, `bfcache` |
 | Scroll-reveal sections that never appear on phones | `invisible-content` |
 | No focus ring, focus hidden under a sticky header, icon buttons with no label, tiny tap targets and text, hover-only tooltips | `focus-indicator`, `focus-obscured`, `unlabeled-control`, `tap-target`, `font-size-min`, `tooltip-keyboard` |
 | `aria-labelledby` pointing at a missing id; an `aria-label` that doesn't contain the visible text; no `<html lang>` | `aria-reference`, `label-in-name`, `html-lang` |
@@ -158,7 +158,7 @@ All rules, their defaults and fix guidance: [docs/rules.md](docs/rules.md) or th
 
 ## See it
 
-Every run saves annotated screenshots with each finding boxed and numbered, so agents with vision (and humans) can see what's wrong.
+Every run saves annotated screenshots with each finding boxed and numbered, so agents with vision (and humans) can see what's wrong. It also writes `.renderlint/report.html`: one self-contained, Lighthouse-style file with a summary, filters by severity, rule and page, and every finding with its fix and screenshot — no external requests, works offline from CI artifacts, light and dark.
 
 <table>
 <tr>
@@ -217,6 +217,7 @@ On a fast dev machine the API answers in 50ms, so a page with no loading state l
 | With every list in its API responses emptied (a new account), a list is just blank, spins forever, or the page crashes | `empty-state` | |
 | A dialog leaves focus behind it, ignores Escape, or drops focus when it closes | `dialog-focus` | [WAI-ARIA dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) |
 | After an in-app link, Back skips the page or changes the address but not the page | `back-navigation` | |
+| Back reloads the page instead of restoring it: the page is sent with `Cache-Control: no-store` and changes a cookie on every view | `bfcache` | [Chrome back/forward cache](https://web.dev/articles/bfcache) |
 
 Requests that change data (POST, PUT, PATCH, DELETE) are answered by renderlint with `200 {}` and never reach your server. Logout links and "Sign out" buttons are skipped.
 
@@ -252,6 +253,8 @@ renderlint doesn't replace your other tools. It covers the gap between "the code
 | **renderlint** | Rendered geometry and pixels | Yes, at every width and with stressed content | Yes, from the real pixels behind each glyph | No | Yes: element, source file, screenshot and fix |
 
 Visual regression testing is still the right tool for catching unintended *changes* to a design you've approved. renderlint catches defects in a page nobody has approved yet, which is what an agent produces every time.
+
+If you want axe/Lighthouse's DOM checks in the same report, `--lighthouse` runs Lighthouse's SEO, best-practices and accessibility audits on renderlint's browser and merges what they find as `lighthouse` findings (`npm i -D lighthouse`, an optional peer dependency). Audits renderlint already covers better — contrast, tap targets, alt text — are not duplicated, and performance is left out because dev-server timings mislead. Signed-in pages are audited with the session cookies of a role that actually saw the page; a page that fails (HTTP ≥ 400) or redirects elsewhere (a sign-in guard) is skipped rather than reported against the wrong URL. See `lighthouse` in [docs/configuration.md](docs/configuration.md).
 
 ## Does it work?
 
@@ -299,7 +302,7 @@ renderlint exits non-zero when it finds errors, so you can gate any step on it:
 |---|---|
 | **`npm run build`** | `init` appends a check to your build script, e.g. `"build": "vite build && renderlint dist"` |
 | **Vite** (React, Vue, Svelte, Solid, Preact, Lit, Qwik…) | `import renderlint from '@yitec/renderlint/vite'` and add `renderlint()` to `plugins`. `vite build` fails on errors; in dev, an overlay shows findings live with source file:line. |
-| **Claude Code** | `init` adds a `Stop` hook (`npx renderlint hook`): Claude can't end its turn while UI errors remain in files it changed. It only runs when UI files changed and gives up after 4 attempts. |
+| **Claude Code** | `init` adds a `Stop` hook (`npx renderlint hook`): Claude can't end its turn while UI errors remain in files it changed (a failed error-level assertion budget blocks the same way, named in the message). It only runs when UI files changed and gives up after 4 attempts. |
 | **Other agents** | `init` writes the workflow into `AGENTS.md` (Codex, Cursor, Copilot, Gemini, Amp, Zed…) and `CLAUDE.md`, and installs three [skills](docs/agents.md): set up every page and role, fix findings, Playwright and Storybook. |
 | **Playwright Test** | `withRenderlint(test)` checks each state your e2e tests reach. See [docs/playwright.md](docs/playwright.md). |
 | **Storybook** | `renderlint storybook` checks every story. See [docs/storybook.md](docs/storybook.md). |
@@ -367,6 +370,8 @@ Or in config, by selector or page: `"ignore": [{ "rule": "contrast", "selector":
   "mock": { "**/api/notifications*": [] }
 }
 ```
+
+LHCI-style budgets go in `assert`: `"assert": { "preset": "renderlint:recommended", "assertions": { "dead-link": ["error", { "maxCount": 0 }], "*": ["warn", { "maxCount": 3 }] } }` — fail as an error on any dead link, fail as a warning past 3 findings of any kind. `maxCount` only gates (it never re-severs findings) and counts findings as reported (one per element), baselined ones excluded; `renderlint:strict` turns every finding without a `rules` entry or assertion into an error. Assertions > `rules` > preset. Details: [docs/configuration.md](docs/configuration.md).
 
 All options: [docs/configuration.md](docs/configuration.md).
 
