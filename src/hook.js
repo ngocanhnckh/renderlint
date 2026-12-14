@@ -9,6 +9,16 @@ const UI_EXT = /\.(html?|jsx|tsx|vue|svelte|astro|css|scss|sass|less|mdx|js|ts|p
 const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt', '.output', '.svelte-kit', '.astro', '.renderlint', 'coverage', '.turbo', '.vercel', '.cache', '.claude', 'vendor']);
 const MAX_BLOCKS = 4;
 
+// The block message when the gate failed on assertion budgets alone (0 errors in the findings).
+// one failed budget:  `assert "dead-link" failed: dead-link: 3 found, budget 0`
+// several:            `assertion budgets failed: dead-link: 3 found, budget 0; dead-link: 2 found, budget 0`
+function budgetSummary(failed) {
+  const budget = (r) => { const m = r.message.match(/: (.*)$/) || [null, r.message]; return m[1]; };
+  return failed.length === 1
+    ? `assert "${failed[0].pattern}" failed: ${budget(failed[0])}`
+    : `assertion budgets failed: ${failed.map(budget).join('; ')}`;
+}
+
 function fingerprint(cwd) {
   const h = createHash('sha1');
   let n = 0;
@@ -44,12 +54,20 @@ async function incremental(cwd, check) {
     updatePageMap(config.outputDir, map, plan, { issues: [] });
     return { skip: true };
   }
+  // Count budgets see only the re-checked routes here and would fire on the partial count,
+  // so they are dropped from this run (a full run checks them again). Bare-level assertions
+  // and the preset stay in force.
+  const budgets = (config.assert && Object.entries(config.assert.assertions || {}).filter(([, a]) => a.maxCount !== null).map(([p]) => p)) || [];
+  if (budgets.length) {
+    const { assertions, ...rest } = config.assert;
+    config = { ...config, assert: { ...rest, assertions: Object.fromEntries(Object.entries(assertions || {}).filter(([, a]) => a.maxCount === null)) } };
+  }
   // routes that still had errors are checked again too (only their instances), so the agent sees those errors
   const affected = plan.routes.length;
   const extra = plan.failing.filter((r) => !plan.routes.includes(r.pattern));
   plan.paths = Array.from(new Set([...plan.paths, ...extra.flatMap((r) => r.checked)]));
   plan.routes = [...plan.routes, ...extra.map((r) => r.pattern)];
-  const result = await check({ cwd, log: () => {}, config: { pages: plan.paths, crawl: false, routes: false } });
+  const result = await check({ cwd, log: () => {}, config: { ...config, pages: plan.paths, crawl: false, routes: false } });
   const stale = updatePageMap(config.outputDir, map, plan, result);
   // routes not checked again that still had errors in the last run keep the hook blocking, as a full run would
   if (stale.length) {
@@ -58,7 +76,8 @@ async function incremental(cwd, check) {
   }
   const scope = ` (re-checked ${affected} of ${map.routes.length} route(s) affected by ${plan.changed.length} changed file(s)` +
     (extra.length ? `, and ${extra.map((r) => r.pattern).join(', ')}, which had errors in the last run` : '') +
-    (stale.length ? `; ${stale.map((r) => r.pattern).join(', ')} still had errors in the last run` : '') + ')';
+    (stale.length ? `; ${stale.map((r) => r.pattern).join(', ')} still had errors in the last run` : '') +
+    (budgets.length ? `; count budgets ${budgets.map((p) => JSON.stringify(p)).join(', ')} skipped here, a full run checks them` : '') + ')';
   return { result, scope };
 }
 
@@ -115,8 +134,33 @@ async function runHook() {
   state.blocks = (state.blocks || 0) + 1;
   writeFileSync(statePath, JSON.stringify(state));
   if (state.blocks > MAX_BLOCKS) {
-    process.stderr.write(`renderlint: ${result.stats.errors} UI error(s) remain after ${MAX_BLOCKS} attempts; letting you stop. Tell the user which defects are unresolved.\n`);
+    const failedBudgets = (result.assertions || []).filter((r) => !r.passed);
+    const budgeted = failedBudgets.length ? `, but ${budgetSummary(failedBudgets)}` : '';
+    process.stderr.write(`renderlint: ${result.stats.errors} UI error(s) remain${budgeted} after ${MAX_BLOCKS} attempts; letting you stop. Tell the user what is unresolved.\n`);
     return 0;
+  }
+  if (result.stats.errors === 0) {
+    const failedBudgets = (result.assertions || []).filter((r) => !r.passed);
+    if (failedBudgets.length) {
+      // Failed budgets alone blocked the run: the findings stay warnings, so don't tell the agent to "fix every error".
+      process.stderr.write(
+        `renderlint found 0 UI error(s) in the rendered app${scope}, but ${budgetSummary(failedBudgets)}. You are not done: fix the budgeted finding(s) in the source code to bring them under their budget, ` +
+        'then finish. Don\'t edit the budgets, run `renderlint baseline` or edit renderlint-baseline.json to get done: only the user changes budgets or the baseline.\n\n' +
+        formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
+      return 2;
+    }
+    // ok is false with no errors and no failed budget: failOn "warn" with warnings left. (Anything else,
+    // e.g. a failed coverage gate, falls through to the general message below.)
+    if (result.stats.warnings) {
+      process.stderr.write(
+        `renderlint found 0 UI error(s) but ${result.stats.warnings} warning(s) in the rendered app${scope}, and failOn is "warn". You are not done: fix every warning below (in the source code), ` +
+        'then finish. Each finding says what to change; "How to fix" at the end has more. Don\'t silence a finding to get done: ' +
+        'only if the user wants it that way, mark the element with data-renderlint-ignore="<rule>" and data-renderlint-reason="…", ' +
+        'or, for a finding at a source line, put `// renderlint-ignore <rule> -- <reason>` on the line above. ' +
+        'Don\'t run `renderlint baseline` or edit renderlint-baseline.json either: only the user decides what it accepts.\n\n' +
+        formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
+      return 2;
+    }
   }
   process.stderr.write(
     `renderlint found ${result.stats.errors} UI defect(s) in the rendered app${scope}. You are not done: fix every error below (in the source code), ` +

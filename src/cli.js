@@ -147,7 +147,7 @@ export async function main(argv) {
       'Commit it: from now on, runs fail only on findings that are not in it. Fix the known ones over time and run `npx renderlint baseline` again to shrink it.\n');
     return 0;
   }
-  if (format === 'json') process.stdout.write(JSON.stringify({ ok: result.ok, stats: result.stats, issues: result.issues }, null, 2) + '\n');
+  if (format === 'json') process.stdout.write(JSON.stringify({ ok: result.ok, stats: result.stats, issues: result.issues, ...(result.assertions ? { assertions: result.assertions } : {}) }, null, 2) + '\n');
   else if (format === 'md') process.stdout.write(formatMarkdown(result) + '\n');
   else if (format === 'github') process.stdout.write(formatGithub(result) + '\n');
   else process.stdout.write('\n' + formatPretty(result, { maxPerRule: values['max-per-rule'] ? +values['max-per-rule'] : 12 }) + '\n');
