@@ -124,7 +124,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 
 ## What it catches
 
-67 rules, tuned so that a finding is almost always a real defect.
+68 rules, tuned so that a finding is almost always a real defect.
 
 | What you see | renderlint rule |
 |---|---|
