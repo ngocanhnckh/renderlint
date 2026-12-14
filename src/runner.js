@@ -8,6 +8,7 @@ import { measureDropdowns, checkMenus, checkTooltips, parkPointer } from './cont
 import { checkLoadingState } from './waiting.js';
 import { uxPass, UX_PERF, resetThrottleNote } from './ux.js';
 import { dialogAdvice, RULES } from './rules-meta.js';
+import { collectAudits } from './audits.js';
 import { stressJson } from './stress-data.js';
 import { authenticate, loginRedirect, LOGIN_PATH } from './auth.js';
 import { loadMockSources, answerFrom } from './mock-sources.js';
@@ -643,8 +644,11 @@ export function sweepAssignment(widths, viewports) {
   return out;
 }
 
-// Findings that mergeIssues() groups together share this key.
-export const groupKey = (i) => [i.rule, i.selector || i.message, i.related ? i.related.selector : '', i.file || '', i.line || ''].join('|');
+// Findings that mergeIssues() groups together share this key. A page-level selector
+// (html/body/:root) is not an element: every such finding would share one key, so the
+// message decides instead (two different browser-issues both pointing at <body> stay two).
+const PAGE_LEVEL_SELECTOR = /^(?:html|body|:root)$/;
+export const groupKey = (i) => [i.rule, i.selector && !PAGE_LEVEL_SELECTOR.test(i.selector) ? i.selector : i.message, i.related ? i.related.selector : '', i.file || '', i.line || ''].join('|');
 
 const STRESSED_RULES = ['text-overflow', 'text-crowding', 'text-clipped', 'content-overflow', 'viewport-overflow', 'text-overlap', 'element-overlap'];
 
@@ -805,14 +809,17 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
   if (session && session.initScript) await context.addInitScript(session.initScript);
   const page = await context.newPage();
   const net = trackNetwork(page);
+  const issues = [];
+  const origin = new URL(url).origin;
+  // browser-issue: Chrome's own findings (DevTools > Issues, CDP Audits), collected during the load.
+  // (file:// has no origin: pass null, the own-origin filter inside is skipped for it.)
+  const audits = config.rules['browser-issue'] !== 'off' && !state ? await collectAudits(page, { origin: /^https?:$/.test(new URL(url).protocol) ? origin : null }) : null;
   let sawData = false; // the page fetched data in the browser (fetch / XHR): the loading pass has something to look at
   page.on('request', (r) => { if (phase === 'main' && /^(fetch|xhr)$/.test(r.resourceType())) sawData = true; });
   if (ux) await context.addInitScript(UX_PERF);
   const bpSweep = sweep.length && config.sweepBreakpoints;
   if (bpSweep) await page.addInitScript(MQ_RECORDER);
   if (reps) await page.addInitScript(() => { try { performance.setResourceTimingBufferSize(5000); } catch { /* old browser */ } });
-  const issues = [];
-  const origin = new URL(url).origin;
   // Console errors and failed requests count only in the main pass, not while data is stressed.
   let phase = 'main', sawJson = false;
   const routes = { mock: mergeMocks(config.mock, state && state.mock), sources, stressData: false, stressDataExclude: config.stressDataExclude, answered: new WeakSet() };
@@ -855,7 +862,9 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     if (/Failed to load resource|favicon|net::ERR_|Download the React DevTools|\[vite\]|\[HMR\]/i.test(text)) return;
     const loc = m.location() && m.location().url;
     if (loc && !loc.startsWith(origin) && !loc.startsWith('webpack') && !/^(?:blob|data):/.test(loc)) return;
-    const msg = text.split('\n')[0].slice(0, 300);
+    const firstLine = text.split('\n')[0];
+    if (/^Mixed Content:/i.test(firstLine)) { mixedConsole.push(firstLine.slice(0, 300)); return; } // deferred: see flushMixedConsole
+    const msg = firstLine.slice(0, 300);
     if (consoleSeen.has(msg)) return;
     consoleSeen.add(msg);
     const coldChunk = coldChunkError(msg, origin, config);
@@ -863,6 +872,25 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
   });
   const failed = new Set();
   const jsonReads = [];
+  // A resource blocked as mixed content would otherwise be reported three times: Chrome
+  // logs a console error ("Mixed Content: … requested an insecure script '…'. This request
+  // has been blocked…"), the request fails, and Audits adds a MixedContentIssue. The console
+  // error arrives before the requestfailed event, so it is held back and reported only when
+  // the URL never lands in `failed`; the Audits issue is skipped via audits.js's skip. One
+  // broken-resource finding stands for all three.
+  const mixedConsole = [];
+  const flushMixedConsole = () => {
+    for (const msg of mixedConsole) {
+      // "The page at 'https://…' … requested an insecure script 'http://…'": the insecure
+      // URL is the second quoted one, the http:// one.
+      const quoted = msg.match(/'(http:\/\/[^']+)'/);
+      if (quoted && failed.has(quoted[1])) continue; // already a broken-resource finding
+      if (consoleSeen.has(msg)) continue;
+      consoleSeen.add(msg);
+      issues.push({ rule: 'console-error', severity: 'warn', message: 'console.error: ' + msg });
+    }
+    mixedConsole.length = 0;
+  };
   page.on('response', (r) => {
     if (phase !== 'main') return;
     if (/^(fetch|xhr)$/.test(r.request().resourceType()) && /json/.test(r.headers()['content-type'] || '') && !notStressed(r.url(), config)) {
@@ -884,6 +912,16 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     if (failed.has(u)) return;
     failed.add(u);
     issues.push({ rule: 'broken-resource', severity: 'error', message: `${type} failed to load (${r.status()}): ${u.replace(origin, '')}`, details: { url: u, status: r.status(), type } });
+  });
+  // Mixed content: an HTTPS page's insecure subresource is blocked before any response, so
+  // it never reaches the response handler above. Report it as a broken resource; the Audits
+  // MixedContentIssue for the same URL is then skipped (browser-issue stays silent on it).
+  page.on('requestfailed', (r) => {
+    if (phase !== 'main') return;
+    const u = r.url();
+    if (failed.has(u) || !/mixed-content/i.test((r.failure() || {}).errorText || '')) return;
+    failed.add(u);
+    issues.push({ rule: 'broken-resource', severity: 'error', message: `${r.resourceType()} was blocked as mixed content (an HTTPS page can't load ${u.replace(/^https?:\/\//, '').slice(0, 120)} over insecure HTTP). Load it over HTTPS.`, details: { url: u, type: r.resourceType(), mixedContent: true } });
   });
 
   let meta, screenshot, error, sig, stressReused = false, httpStatus = null, finalUrl = null, denied = null, resources = null, features = null;
@@ -961,6 +999,17 @@ async function checkOne(browser, url, { replay, sources = [], vp, scheme, config
     for (const e of res.errors) log('  analyzer error: ' + e);
     lap('analyze');
     issues.push(...res.issues);
+    // Chrome's own findings from the load. The analyzer is evaluated already, so a violating
+    // node resolves to the analyzer's selector. A mixed-content finding is dropped when its
+    // resource is already a broken-resource finding (the requestfailed handler got there
+    // first), keyed by URL. Held-back mixed-content console errors are flushed first: they
+    // join the console errors only when their URL was never reported as a broken resource.
+    flushMixedConsole();
+    if (audits) {
+      const urls = new Set(issues.map((i) => i.details && i.details.url).filter(Boolean));
+      issues.push(...await audits.findings({ skip: (f) => !!(f.url && urls.has(f.url)) }));
+      lap('audits');
+    }
 
     // dead links: confirm there is no real click listener via CDP
     const dead = issues.filter((i) => i.needsListenerCheck);
