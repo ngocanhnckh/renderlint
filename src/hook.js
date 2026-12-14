@@ -67,7 +67,7 @@ async function incremental(cwd, check) {
   const extra = plan.failing.filter((r) => !plan.routes.includes(r.pattern));
   plan.paths = Array.from(new Set([...plan.paths, ...extra.flatMap((r) => r.checked)]));
   plan.routes = [...plan.routes, ...extra.map((r) => r.pattern)];
-  const result = await check({ cwd, log: () => {}, config: { ...config, pages: plan.paths, crawl: false, routes: false } });
+  const result = await check({ cwd, log: () => {}, config: { ...config, pages: plan.paths, crawl: false, routes: false, lighthouse: false } });
   const stale = updatePageMap(config.outputDir, map, plan, result);
   // routes not checked again that still had errors in the last run keep the hook blocking, as a full run would
   if (stale.length) {
@@ -120,7 +120,7 @@ async function runHook() {
     // After a full run (page-map.json), re-check only the routes the changed files render in.
     const inc = await incremental(cwd, check);
     if (inc && inc.skip) { state = { cleanFingerprint: fp, lastSeen: fp, blocks: 0 }; writeFileSync(statePath, JSON.stringify(state)); return 0; }
-    if (inc) { result = inc.result; scope = inc.scope; } else result = await check({ cwd, log: () => {} });
+    if (inc) { result = inc.result; scope = inc.scope; } else result = await check({ cwd, log: () => {}, config: { lighthouse: false } });
   } catch (e) {
     // Can't check (no server, etc.): never trap the agent, just tell it.
     process.stderr.write(`renderlint could not run: ${String(e.message || e).split('\n')[0]}\n`);

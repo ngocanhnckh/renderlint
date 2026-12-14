@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-function cachedChromiums() {
+function cachedChromiums() { // exported for the Lighthouse pass's own Chromium
   const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), '.cache', 'ms-playwright'),
     join(homedir(), 'Library', 'Caches', 'ms-playwright'), join(process.env.LOCALAPPDATA || '', 'ms-playwright')].filter(Boolean);
   const out = [];
@@ -27,7 +27,7 @@ function cachedChromiums() {
   return out;
 }
 
-function systemChromes() {
+function systemChromes() { // exported for the Lighthouse pass's own Chromium
   const p = platform();
   const list = p === 'darwin'
     ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
@@ -38,6 +38,8 @@ function systemChromes() {
 }
 
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
+
+export { systemChromes, cachedChromiums };
 
 // A browser that is already running (a shared headless Chrome, chromedp/headless-shell, Browserless),
 // reached over CDP. renderlint opens its own contexts there and closes only those: the browser stays up.

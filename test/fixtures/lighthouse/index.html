@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Defects renderlint's rendered-geometry rules don't cover but Lighthouse does (SEO / best practices / a11y via axe):
+     - no <title> (document-title)
+     - no <meta name="description"> (meta-description)
+     - "click here" link text (link-text)
+     - heading levels skip from h1 to h4 (heading-order, axe)
+     - the page tells search engines not to index it (is-crawlable) -->
+<meta name="robots" content="noindex">
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:720px}a{color:#1d4ed8}</style></head>
+<body>
+<h1>Acme pricing</h1>
+<h4>Starter</h4><p>$9 a month for one project. <a href="/signup">Click here</a> to start.</p>
+<h4>Team</h4><p>$29 a month for unlimited projects. <a href="/docs">Learn more</a>.</p>
+</body></html>

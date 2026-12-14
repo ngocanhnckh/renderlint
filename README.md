@@ -124,7 +124,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 
 ## What it catches
 
-68 rules, tuned so that a finding is almost always a real defect.
+69 rules, tuned so that a finding is almost always a real defect.
 
 | What you see | renderlint rule |
 |---|---|
@@ -253,6 +253,8 @@ renderlint doesn't replace your other tools. It covers the gap between "the code
 | **renderlint** | Rendered geometry and pixels | Yes, at every width and with stressed content | Yes, from the real pixels behind each glyph | No | Yes: element, source file, screenshot and fix |
 
 Visual regression testing is still the right tool for catching unintended *changes* to a design you've approved. renderlint catches defects in a page nobody has approved yet, which is what an agent produces every time.
+
+If you want axe/Lighthouse's DOM checks in the same report, `--lighthouse` runs Lighthouse's SEO, best-practices and accessibility audits on renderlint's browser and merges what they find as `lighthouse` findings (`npm i -D lighthouse`, an optional peer dependency). Audits renderlint already covers better — contrast, tap targets, alt text — are not duplicated, and performance is left out because dev-server timings mislead. Signed-in pages are audited with the session cookies of a role that actually saw the page; a page that fails (HTTP ≥ 400) or redirects elsewhere (a sign-in guard) is skipped rather than reported against the wrong URL. See `lighthouse` in [docs/configuration.md](docs/configuration.md).
 
 ## Does it work?
 

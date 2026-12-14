@@ -411,6 +411,12 @@ export const RULES = {
     summary: 'A same-origin stylesheet, script, font or image request failed (404/500), or a web font failed to load.',
     fix: 'Fix the asset path or remove the reference.',
   },
+  lighthouse: {
+    severity: 'warn',
+    category: 'accessibility',
+    summary: 'A Lighthouse audit failed (SEO, best practices, accessibility): checks renderlint doesn\'t run itself (document title, meta description, link text, heading order, ARIA…). The finding names its audit in `details.audit`.',
+    fix: 'Fix what the audit\'s message describes; the "learn more" link in it goes to Lighthouse\'s own explanation. An audit that fires wrongly for the app can be skipped in the config: `lighthouse: { skipAudits: ["is-crawlable"] }`.',
+  },
 };
 
 export const RULE_IDS = Object.keys(RULES);
