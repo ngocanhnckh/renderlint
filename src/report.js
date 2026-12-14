@@ -427,7 +427,7 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
     `${pages.length} page(s) × ${vps}${stats.schemes.length > 1 ? ' × ' + stats.schemes.join('/') : ''}, checked in ${(stats.ms / 1000).toFixed(1)}s`,
   ];
   if (p) summaryBits.push(`since the last run: ${p.fixed || 0} fixed, ${p.new || 0} new`);
-  if (b && b.known) summaryBits.push(`${b.known} known finding(s) in ${b.file} not shown`);
+  // known (baselined) findings get their own note in the summary, with how to show them
   if (stats.suppressed) summaryBits.push(`${stats.suppressed} element(s) marked data-renderlint-ignore`);
 
   // Pass/fail verdict, mirroring the exit code (result.ok). The reasons say why
@@ -439,7 +439,8 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
   const failReasons = [];
   if (stats.errors) failReasons.push(`${stats.errors} error(s)`);
   if (config.failOn === 'warn' && stats.warnings) failReasons.push(`${stats.warnings} warning(s) (failOn: warn)`);
-  if (failedBudgets.length) failReasons.push(`${failedBudgets.length} assertion budget(s) exceeded`);
+  const failedErrorBudgets = failedBudgets.filter((a) => a.level === 'error'); // warn-level budgets don't fail the run
+  if (failedErrorBudgets.length) failReasons.push(`${failedErrorBudgets.length} assertion budget(s) exceeded`);
   if (gate.length) failReasons.push('coverage gate failed');
   const budgetLines = assertions.length
     ? `<p class="note">Assertion budgets (${esc(config.assert && config.assert.preset || '')}): ${assertions.filter((a) => a.passed).length} of ${assertions.length} passed</p>\n` +

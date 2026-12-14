@@ -140,10 +140,13 @@ test('the summary states whether the run passed (result.ok), and why not', () =>
     assertions: [
       { pattern: '*', level: 'error', maxCount: 0, count: 2, passed: false, message: 'assert "*" (error): all rules: 2 found, budget 0' },
       { pattern: 'contrast', level: 'warn', maxCount: 5, count: 3, passed: true, message: 'assert "contrast" (warn): contrast: 3 found, budget 5 — ok' },
+      { pattern: 'emoji', level: 'warn', maxCount: 0, count: 1, passed: false, message: 'assert "emoji" (warn): emoji: 1 found, budget 0' },
     ],
   });
+  // a failed warn-level budget is listed, but it doesn't fail the run, so the verdict counts only the error-level one
+  assert.ok(budgets.includes('⚠ assert &quot;emoji&quot; (warn): emoji: 1 found, budget 0'), 'failed warn budget listed');
   assert.ok(budgets.includes('✖ Failed — 1 assertion budget(s) exceeded'), 'verdict names the budgets');
-  assert.ok(budgets.includes('Assertion budgets (renderlint:recommended): 1 of 2 passed'), 'budget tally');
+  assert.ok(budgets.includes('Assertion budgets (renderlint:recommended): 1 of 3 passed'), 'budget tally');
   assert.ok(budgets.includes('✖ assert &quot;*&quot; (error): all rules: 2 found, budget 0'), 'failed budget line, escaped');
   assert.ok(!budgets.includes('budget 5 — ok<'), 'passed budgets are not listed one by one');
   // The baseline note appears in the summary when findings are known, and stays out otherwise.
