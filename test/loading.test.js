@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
+import { serveStatic } from '../src/server.js';
 import { testValue } from '../src/ux.js';
 import { emptyLists } from '../src/waiting.js';
 
@@ -122,6 +123,38 @@ test('--ux: main content behind a slow request: slow-render names the LCP elemen
   const slow = found(res).filter((i) => i.rule === 'slow-render');
   assert.equal(slow.length, 1, dump(res));
   assert.equal(slow[0].selector, '#summary');
+});
+
+test('--ux: heavy main-thread work on load stays under the freeze bar unthrottled, and crosses it with cpuThrottle: 4', async () => {
+  // Calibrate the fixture's fixed amount of work for this machine: time the unthrottled loop and
+  // pick iterations targeting ~250ms (clearly under the 500ms freeze bar), so at 4x the same work
+  // is clearly over it even on a slower CI box.
+  const iters = await (async () => {
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      const ms = await page.evaluate(() => {
+        const t0 = performance.now();
+        let h = 0; for (let i = 0; i < 1e7; i++) h = (h * 31 + i) | 0;
+        return performance.now() - t0;
+      });
+      return Math.round(1e7 * 250 / ms);
+    } finally { await ctx.close(); }
+  })();
+  const srv = await serveStatic(dir);
+  const runHeavy = (extra) => check({
+    targets: [`${srv.url}/heavy.html?n=${iters}`], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+    config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, ...extra },
+  });
+  try {
+    const plain = await runHeavy({ ux: true });
+    assert.deepEqual(found(plain).filter((i) => i.rule === 'ui-freeze'), [], dump(plain));
+    const res = await runHeavy({ ux: true, cpuThrottle: 4 });
+    const f = found(res).filter((i) => i.rule === 'ui-freeze');
+    assert.equal(f.length, 1, dump(res));
+    assert.match(f[0].message, /CPU slowed 4x/);
+    assert.equal(f[0].details.cpuThrottle, 4);
+  } finally { await srv.close(); }
 });
 
 test('test data for forms', () => {

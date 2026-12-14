@@ -184,7 +184,43 @@ async function fillForm(page) {
   return fields.length;
 }
 
-export async function uxPass(page, { url, config, source, waitReady, log = () => {}, shotBase = null }) {
+// The "throttling unavailable" note is logged once per check() run, not per page × viewport.
+let throttleUnavailable = false;
+export function resetThrottleNote() { throttleUnavailable = false; }
+
+export async function uxPass(page, args) {
+  const { config, log = () => {} } = args;
+  const rate = config.cpuThrottle;
+  const phone = (page.viewportSize() || {}).width <= 480;
+  if (!(rate > 1 && phone)) return uxPassInner(page, args, 1);
+  const note = (why) => {
+    if (throttleUnavailable) return;
+    throttleUnavailable = true;
+    log(`  ux: CPU throttling unavailable ${why}; performance checks run unthrottled`);
+  };
+  // A shared browser reached over CDP (--cdp, RENDERLINT_CDP, or one the caller connected) is never altered.
+  if (config.cdp || page.context().browser()?.__renderlint) {
+    note('with a browser shared over CDP');
+    return uxPassInner(page, args, 1);
+  }
+  let cdp;
+  try {
+    cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+  } catch (e) {
+    note('in this browser');
+    if (cdp) await cdp.detach().catch(() => {});
+    return uxPassInner(page, args, 1);
+  }
+  try {
+    return await uxPassInner(page, args, rate);
+  } finally {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
+    await cdp.detach().catch(() => {});
+  }
+}
+
+async function uxPassInner(page, { url, config, source, waitReady, log = () => {}, shotBase = null }, cpuThrottle) {
   const opt = { maxActions: 12, mutations: 'mock', ...(typeof config.ux === 'object' && config.ux ? config.ux : {}) };
   const on = (rule) => config.rules[rule] !== 'off';
   const origin = new URL(url).origin;
@@ -225,6 +261,8 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
   }
   const pageMs = perf ? await page.evaluate(() => performance.now()).catch(() => 0) : 0;
   if (perf) {
+    // With the CPU throttled (cpuThrottle > 1), timings say so and the findings record the rate.
+    const throttled = cpuThrottle > 1 ? ` with the CPU slowed ${cpuThrottle}x, like a mid-range phone` : '';
     const lcpEl = perf.lcpInfo && perf.lcpInfo.el;
     if (on('slow-render') && perf.lcp > SLOW_LCP_MS) {
       const what = lcpEl
@@ -243,8 +281,8 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       if (shot && vrect) await viewportPng(page).then((img) => writeMarked(shot, img, [vrect])).catch(() => {});
       // issue.rect / lcpElement.rect get the re-measured rect (live.js draws it); gone: no rect
       issues.push({ rule: 'slow-render', severity: 'warn', selector: lcpEl ? lcpEl.selector : 'body', ...(lcpEl ? { text: lcpEl.text, ...(vrect ? { rect: vrect } : {}) } : {}), ...(shot && vrect ? { screenshot: shot, ownShot: true } : {}),
-        message: `${what} appeared only after ${secs(perf.lcp)} (Largest Contentful Paint, on a reload from the local server). Over 4s is rated poor and users start leaving after about 3s. A development server is slower than production, so confirm it on a production build, then find what holds it back: a request waterfall (one request waiting for another), a large script bundle loaded before anything renders (split it, load routes lazily), or data fetched in the browser that the server could send with the page.`,
-        details: { lcpMs: Math.round(perf.lcp), ...(perf.lcpInfo ? { lcpElement: { ...(lcpEl ? { selector: lcpEl.selector, text: lcpEl.text, ...(vrect ? { rect: vrect } : {}) } : {}), url: perf.lcpInfo.url ? relUrl(perf.lcpInfo.url, origin) : '', size: perf.lcpInfo.size } } : {}) } });
+        message: `${what} appeared only after ${secs(perf.lcp)} (Largest Contentful Paint, on a reload from the local server${throttled}). Over 4s is rated poor and users start leaving after about 3s. A development server is slower than production, so confirm it on a production build, then find what holds it back: a request waterfall (one request waiting for another), a large script bundle loaded before anything renders (split it, load routes lazily), or data fetched in the browser that the server could send with the page.`,
+        details: { lcpMs: Math.round(perf.lcp), ...(cpuThrottle > 1 ? { cpuThrottle } : {}), ...(perf.lcpInfo ? { lcpElement: { ...(lcpEl ? { selector: lcpEl.selector, text: lcpEl.text, ...(vrect ? { rect: vrect } : {}) } : {}), url: perf.lcpInfo.url ? relUrl(perf.lcpInfo.url, origin) : '', size: perf.lcpInfo.size } } : {}) } });
     }
     const long = perf.longtasks.filter((t) => t.d >= FREEZE_MS).sort((a, b) => b.d - a.d)[0];
     if (on('ui-freeze') && long) {
@@ -256,8 +294,8 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
       const onLoad = loafScripts.some((s) => s.url === culprit?.url && /onload/i.test(s.invoker || ''));
       const who = culprit ? ` ${culprit.fn ? `${culprit.fn} in ` : ''}${culprit.url} ran ${secs(culprit.ms)} of it${onLoad ? ' on the load event' : ''}.` : '';
       issues.push({ rule: 'ui-freeze', severity: 'warn', selector: 'body',
-        message: `While loading, the page froze for ${secs(long.d)} (one task blocked the main thread from ${secs(long.start)}): no click, scroll or typing gets a response meanwhile.${who} Find the work in the Performance panel and split it up: render long lists virtualized or in pages, move heavy computation to a Web Worker, or yield between chunks (await scheduler.yield() / setTimeout).`,
-        details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start), scripts: (profScripts.length ? profScripts : loafScripts).filter((s) => s.url).slice(0, 3) } });
+        message: `While loading, the page froze for ${secs(long.d)}${throttled} (one task blocked the main thread from ${secs(long.start)}): no click, scroll or typing gets a response meanwhile.${who} Find the work in the Performance panel and split it up: render long lists virtualized or in pages, move heavy computation to a Web Worker, or yield between chunks (await scheduler.yield() / setTimeout).`,
+        details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start), ...(cpuThrottle > 1 ? { cpuThrottle } : {}), scripts: (profScripts.length ? profScripts : loafScripts).filter((s) => s.url).slice(0, 3) } });
     }
   }
 
@@ -462,8 +500,8 @@ export async function uxPass(page, { url, config, source, waitReady, log = () =>
         const culprit = culpritOf(loafScripts, []);
         const who = culprit ? ` ${culprit.fn ? `${culprit.fn} in ` : ''}${culprit.url} ran ${secs(culprit.ms)} of it.` : '';
         issues.push({ rule: 'ui-freeze', severity: 'warn', ...base,
-          message: `${verb} ${what} froze the page for ${secs(worst)}: the main thread was busy, so nothing could respond or repaint (over 500ms reads as a hang; Interaction to Next Paint over 500ms is rated poor).${who} Find the work in the Performance panel and move it off the click: a Web Worker for heavy computation, chunks that yield (await scheduler.yield() / setTimeout), a virtualized list instead of rendering thousands of rows, or startTransition so React can paint feedback first.`,
-          details: { blockedMs: Math.round(worst), action: act.label, scripts: loafScripts.filter((s) => s.url).slice(0, 3) } });
+          message: `${verb} ${what} froze the page for ${secs(worst)}${cpuThrottle > 1 ? ` with the CPU slowed ${cpuThrottle}x, like a mid-range phone` : ''}: the main thread was busy, so nothing could respond or repaint (over 500ms reads as a hang; Interaction to Next Paint over 500ms is rated poor).${who} Find the work in the Performance panel and move it off the click: a Web Worker for heavy computation, chunks that yield (await scheduler.yield() / setTimeout), a virtualized list instead of rendering thousands of rows, or startTransition so React can paint feedback first.`,
+          details: { blockedMs: Math.round(worst), action: act.label, ...(cpuThrottle > 1 ? { cpuThrottle } : {}), scripts: loafScripts.filter((s) => s.url).slice(0, 3) } });
       }
       if (doubled) {
         issues.push({ rule: 'double-submit', severity: 'warn', ...base,
