@@ -2690,13 +2690,14 @@ RL.rule({
       if (!byId.has(el.id)) byId.set(el.id, []);
       byId.get(el.id).push(el);
     }
-    for (const byId of groups.values()) {
+    for (const [form, byId] of groups) {
       for (const [id, els] of byId) {
         if (els.length < 2) continue;
         if (RL.isIgnored(els[0], 'form-markup')) continue;
+        const where = form ? 'in the same form' : 'outside any form';
         ctx.report({
           rule: 'form-markup', el: els[0], related: els[1], severity: 'warn',
-          message: `Two form fields share id="${id}" in the same form: their labels and autofill can point at only one of them. Give each field a unique id and point each <label for> at its own field.`,
+          message: `Two form fields share id="${id}" ${where}: their labels and autofill can point at only one of them. Give each field a unique id and point each <label for> at its own field.`,
           details: { id, count: els.length },
         });
       }

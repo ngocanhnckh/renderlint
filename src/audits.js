@@ -66,33 +66,38 @@ export async function collectAudits(page, { origin } = {}) {
     // skip({ url }): the runner already reported this resource (a broken-resource finding),
     // so browser-issue stays silent on it.
     async findings({ skip = () => false } = {}) {
-      await client.send('Audits.disable').catch(() => {});
-      const out = [];
-      const seen = new Set();
-      for (const issue of issues) {
-        const parsed = parseIssue(issue, origin);
-        if (!parsed || seen.has(parsed.key)) continue;
-        seen.add(parsed.key);
-        if (parsed.url && skip({ url: parsed.url })) continue; // already reported as a broken resource
-        // The violating node resolved (the quirks-mode document node, mapped to <html>); a
-        // node id that no longer resolves (the page navigated again since the issue fired)
-        // would produce a finding that points at nothing, so it is dropped.
-        const info = parsed.nodeId ? await describeNode(client, page, parsed.nodeId).catch(() => null) : null;
-        if (parsed.nodeId && !info) continue;
-        // No violating node (deprecations, heavy ads, mixed content, bounce tracking):
-        // the finding is page-level, so it points at <body>, like the analyzer's own
-        // page-level findings (missing-viewport-meta reports document.body). An undefined
-        // selector shows up as '@ undefined' and breaks grouping/baseline keys.
-        out.push({
-          rule: 'browser-issue',
-          severity: 'warn',
-          message: parsed.msg(parsed.node),
-          ...(info && info.selector ? { selector: info.selector, text: info.text, rect: info.rect, source: info.source } : { selector: 'body' }),
-          details: { code: issue.code, ...parsed.details },
-        });
+      try {
+        await client.send('Audits.disable').catch(() => {});
+        const out = [];
+        const seen = new Set();
+        for (const issue of issues) {
+          const parsed = parseIssue(issue, origin);
+          if (!parsed || seen.has(parsed.key)) continue;
+          seen.add(parsed.key);
+          if (parsed.url && skip({ url: parsed.url })) continue; // already reported as a broken resource
+          // The violating node resolved (the quirks-mode document node, mapped to <html>); a
+          // node id that no longer resolves (the page navigated again since the issue fired)
+          // would produce a finding that points at nothing, so it is dropped.
+          const info = parsed.nodeId ? await describeNode(client, page, parsed.nodeId).catch(() => null) : null;
+          if (parsed.nodeId && !info) continue;
+          // No violating node (deprecations, heavy ads, mixed content, bounce tracking):
+          // the finding is page-level, so it points at <body>, like the analyzer's own
+          // page-level findings (missing-viewport-meta reports document.body). An undefined
+          // selector shows up as '@ undefined' and breaks grouping/baseline keys.
+          out.push({
+            rule: 'browser-issue',
+            severity: 'warn',
+            message: parsed.msg(parsed.node),
+            ...(info && info.selector ? { selector: info.selector, text: info.text, rect: info.rect, source: info.source } : { selector: 'body' }),
+            details: { code: issue.code, ...parsed.details },
+          });
+        }
+        return out;
+      } finally {
+        // The session must be released even when navigation or node resolution throws,
+        // or it leaks a CDP attachment for the rest of the browser's life.
+        await client.detach().catch(() => {});
       }
-      await client.detach().catch(() => {});
-      return out;
     },
   };
 }

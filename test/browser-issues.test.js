@@ -65,9 +65,13 @@ test('form-markup: duplicate ids and empty autocomplete fire in-page, in every b
 
   const dup = form.filter((i) => i.details.id === 'email');
   assert.equal(dup.length, 1, 'one finding per shared id\n' + dump);
-  assert.match(dup[0].message, /id="email"/);
+  assert.match(dup[0].message, /id="email" in the same form:/);
   assert.match(dup[0].message, /unique id/);
   assert.match(dup[0].selector || '', /^form > input/, dump); // #email matches two fields, so the selector is positional
+
+  const dupOutside = form.filter((i) => i.details.id === 'newsletter');
+  assert.equal(dupOutside.length, 1, 'one finding for the form-less group\n' + dump);
+  assert.match(dupOutside[0].message, /id="newsletter" outside any form:/);
 
   const ac = form.filter((i) => /empty autocomplete/.test(i.message));
   assert.equal(ac.length, 1, dump);
