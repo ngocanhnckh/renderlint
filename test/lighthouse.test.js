@@ -144,6 +144,23 @@ test('lhr.runtimeError is logged, not reported as 0 findings', async () => {
   assert.ok(!lines.some((m) => /0 finding\(s\)/.test(m)), 'no "0 finding(s)" line after it: ' + lines.join('\n'));
 });
 
+test('concurrent passes run Lighthouse one at a time (its timing marks are process-global)', async () => {
+  // Two Lighthouse runs at once in one process break each other ("no known mark: lh:runner:gather").
+  let active = 0, overlapped = false;
+  const fakeLh = async (url) => {
+    if (active++) overlapped = true;
+    await new Promise((r) => setTimeout(r, 30));
+    active--;
+    return { lhr: { finalDisplayedUrl: url, audits: {} } };
+  };
+  const pass = (url) => lighthousePass({
+    urls: [url], config: { lighthouse: true },
+    _import: async () => ({ default: fakeLh }), _browser: { port: 1, close: async () => {} },
+  });
+  await Promise.all([pass('http://app.test/a'), pass('http://app.test/b'), pass('http://app.test/c')]);
+  assert.equal(overlapped, false, 'two Lighthouse runs overlapped');
+});
+
 test('a page the checks saw fail with HTTP >= 400 is skipped without a Lighthouse run', async () => {
   const lines = [];
   let calls = 0;

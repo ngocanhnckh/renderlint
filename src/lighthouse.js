@@ -223,6 +223,16 @@ async function applySession(port, session, log) {
   return ok;
 }
 
+// Lighthouse keeps process-global state (its timing marks): two runs at once in one process break each
+// other ("no known mark: lh:runner:gather", and that page gets no findings). Concurrent check() calls (the
+// API, parallel tests) therefore queue their Lighthouse runs, one at a time per process.
+let lighthouseQueue = Promise.resolve();
+function oneAtATime(fn) {
+  const run = lighthouseQueue.then(fn, fn);
+  lighthouseQueue = run.catch(() => {});
+  return run;
+}
+
 // Runs Lighthouse on `urls` and returns renderlint findings (rule `lighthouse`, one per failing audit,
 // or one per node the audit names, capped). Never throws for a single page: a failed page is logged and skipped.
 // `urls` entries are `{ url, status?, session? }`: status is what the checks saw (httpStatus ≥ 400, an auth
@@ -274,7 +284,7 @@ export async function lighthousePass({ urls, config, log = () => {}, _import, _b
       const t0 = Date.now();
       let result;
       try {
-        result = await lighthouse(url, {
+        result = await oneAtATime(() => lighthouse(url, {
           port: browser.port,
           ...(browser.hostname ? { hostname: browser.hostname } : {}),
           output: 'json',
@@ -285,7 +295,7 @@ export async function lighthousePass({ urls, config, log = () => {}, _import, _b
           // signed-in pages: keep the cookies/storage the page already has (fresh profile: nothing to clear anyway;
           // with --cdp the profile is the user's own, so nothing is cleared)
           disableStorageReset: true,
-        }, lhConfig);
+        }, lhConfig));
       } catch (e) {
         log(`  lighthouse pass failed on ${url}: ${String(e && e.message || e).split('\n')[0]}`);
         continue;
