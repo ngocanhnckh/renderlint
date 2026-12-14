@@ -90,8 +90,25 @@ const secs = (ms) => (ms / 1000).toFixed(1).replace(/\.0$/, '') + 's';
 const BFCACHE_REPORT = /^CacheControlNoStore(?:HTTPOnly)?CookieModified$/i;
 const BFCACHE_ADVICE = [
   [/^CacheControlNoStoreHTTPOnlyCookieModified$/i, 'the page is served with `Cache-Control: no-store` and the server sets or changes an HTTP-only cookie (Set-Cookie) on page views. Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
-  [/^CacheControlNoStoreCookieModified$/i, 'the page is served with `Cache-Control: no-store` and it sets or changes a cookie (document.cookie, or Set-Cookie with the page). Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
+  [/^CacheControlNoStoreCookieModified$/i, 'the page is served with `Cache-Control: no-store` and it sets or changes a cookie (document.cookie, or Set-Cookie with the page). Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. It is not always your own code: a third-party script that writes a first-party cookie on every view (analytics, a tag manager) blocks restoration the same way. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
 ];
+
+// Pages whose no-store is deliberate are skipped even when Chrome reports the blocker above: a login,
+// sign-in, account or checkout page keeps credentials and sensitive content out of caches on purpose,
+// and the reload on Back is the price of that guarantee. Judged by the page's fields (a password or
+// one-time-code field, in an open shadow root too) and by an auth-style path segment.
+const BFCACHE_AUTH_PATH = /\/(log[-_]?in|sign[-_]?(in|up)|auth(entication)?|oauth|sso|accounts?|checkout|bank(ing)?)(\/|$)/i;
+const bfcacheDeliberate = () => {
+  const find = (root) => {
+    for (const el of root.querySelectorAll('input')) {
+      if (el.type === 'password') return true; // el.type: the type lowercased, unknown values read as "text"
+      if ((el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).includes('one-time-code')) return true;
+    }
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot && find(el.shadowRoot)) return true;
+    return false;
+  };
+  return find(document);
+};
 
 // The bfcache check: navigate away and back, and read why Chrome couldn't restore the page from the
 // back/forward cache (CDP Page.backForwardCacheNotUsed, Chrome's own list). Away goes to a data: page,
@@ -102,6 +119,10 @@ const BFCACHE_ADVICE = [
 async function checkBfcache(page, { url, config, on, origin, log, issues }) {
   if (!on('bfcache')) return;
   const startUrl = page.url();
+  if (BFCACHE_AUTH_PATH.test(new URL(startUrl).pathname) || await page.evaluate(bfcacheDeliberate).catch(() => false)) {
+    log(`  ux: bfcache check skipped (${startUrl.replace(origin, '') || '/'}: a password or one-time-code field, or an auth-style path, so its no-store is deliberate)`);
+    return;
+  }
   let session;
   const explanations = [];
   try {

@@ -316,7 +316,14 @@ test('--ux: Back reloads instead of restoring from the back/forward cache: bfcac
     assert.match(b[0].message, /no-store/);
     assert.match(b[0].message, /cookie/);
     assert.match(b[0].message, /Back reloads/);
+    // it is not always your own code: a third-party script writing a first-party cookie on every view
+    // (analytics, a tag manager) blocks restoration the same way, and the message says so
+    assert.match(b[0].message, /third-party script/);
     assert.deepEqual(b[0].details.reasons, ['CacheControlNoStoreCookieModified']);
+    // the same no-store + cookie churn on a sign-in page stays silent: keeping credentials out of caches
+    // is deliberate there (a password field, a one-time-code field, an auth-style path)
+    const login = await run(`http://127.0.0.1:${noStore.address().port}/login`, { ux: true, viewports: [1280] });
+    assert.deepEqual(found(login).filter((i) => i.rule === 'bfcache'), [], dump(login));
   } finally { noStore.close(); }
   // same page without the cookie churn, and the defect page served without no-store: both restore, nothing reported
   const ok = await run('bfcache-ok.html', { ux: true, viewports: [1280] });
@@ -348,10 +355,10 @@ test('--ux: the bfcache check with a full Chrome as well (RENDERLINT_CHROME set)
 });
 
 // renderlint's static server doesn't send no-store for HTML, so the defect page is served with it
-// from this tiny server, as a real site would.
+// from this tiny server, as a real site would; /login serves the sign-in fixture, as an auth-style path.
 async function noStoreServer() {
   const server = createServer((req, res) => {
-    const f = req.url === '/_style.css' ? '_style.css' : 'bfcache.html';
+    const f = req.url === '/_style.css' ? '_style.css' : req.url === '/login' ? 'bfcache-login.html' : 'bfcache.html';
     res.writeHead(200, { 'content-type': f.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8', ...(f.endsWith('.html') ? { 'cache-control': 'no-store' } : {}) });
     res.end(readFileSync(join(dir, f)));
   });
