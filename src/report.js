@@ -1,5 +1,5 @@
 // Merges raw findings and formats them for humans and coding agents.
-import { readFileSync } from 'node:fs';
+import { readFileSync, openSync, readSync, closeSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { RULES, IGNORE_HELP } from './rules-meta.js';
@@ -268,6 +268,21 @@ function shotDataUri(file) {
   }
 }
 
+// A PNG's pixel size from its header (IHDR), so each screenshot <img> carries width/height and
+// reserves its box before it loads: the report must not shift while the images arrive.
+function pngSize(file) {
+  try {
+    const b = Buffer.alloc(24);
+    const fd = openSync(file, 'r');
+    let n;
+    try { n = readSync(fd, b, 0, 24, 0); } finally { closeSync(fd); }
+    if (n < 24 || b.toString('latin1', 1, 4) !== 'PNG') return null;
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  } catch {
+    return null;
+  }
+}
+
 const HTML_CSS = `
 :root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#17202a;--muted:#5c6875;--line:#d8dde4;--chip:#eef1f5;--code:#f0f2f5;--err:#b3261e;--errbg:#fdeceb;--warnbg:#fff6e0;--accent:#0b57d0;--ok:#137333}
 @media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--fg:#e3e7ec;--muted:#9aa5b1;--line:#333a44;--chip:#2a3038;--code:#262c34;--err:#f2b8b5;--errbg:#3a2120;--warnbg:#33290f;--accent:#a8c7fa;--ok:#81c995}}
@@ -340,7 +355,7 @@ code{background:var(--code);border-radius:5px;padding:1px 5px;overflow-wrap:anyw
 a{color:var(--accent)}
 figcaption{color:var(--muted);margin-top:6px}
 figure{margin:12px 0 0}
-img{max-width:100%;border:1px solid var(--line);border-radius:8px}
+img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px}
 #filters button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 `;
 
@@ -432,7 +447,7 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
     // stays portable next to report.json; embed inlines the PNG instead.
     const rel = posix(relative(config.outputDir || cwd, file));
     const ms = findings.flatMap((f) => f.markers.filter((m) => m.screenshot === file).map((m) => ({ n: m.n, viewport: m.viewport })));
-    return { id, file, href: embedScreenshots ? (shotDataUri(file) || rel) : rel, label: rel, markers: ms.slice(0, 8), more: ms.length > 8 ? ms.length - 8 : 0 };
+    return { id, file, href: embedScreenshots ? (shotDataUri(file) || rel) : rel, label: rel, size: pngSize(file), markers: ms.slice(0, 8), more: ms.length > 8 ? ms.length - 8 : 0 };
   });
   const shotRef = (m) => {
     const id = shotIndex.get(m.screenshot);
@@ -564,7 +579,7 @@ ${findings.map(itemHtml).join('\n')}
 ${shots.map((s) => {
   const ms = s.markers.map((m) => '#' + m.n + (m.viewport ? ' at ' + m.viewport + 'px' : '')).join(', ');
   const cap = esc(s.label) + ' — marker' + (s.markers.length > 1 ? 's' : '') + ' ' + ms + (s.more ? `, +${s.more} more` : '');
-  return `<figure id="shot-${s.id}"><img src="${esc(s.href)}" alt="${cap}" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
+  return `<figure id="shot-${s.id}"><img src="${esc(s.href)}"${s.size ? ` width="${s.size.w}" height="${s.size.h}"` : ''} alt="${cap}" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
 }).join('\n')}
 </section>` : ''}` : ''}
 </main>
