@@ -232,23 +232,194 @@ function outline(png, r, t = 3) {
 // data showed something meanwhile. Returns loading-state findings (warnings). `prepare` reloads the
 // analyzer (and anything else the page needs) once the page is there.
 export const POOR_CLS = 0.1; // Core Web Vitals: CLS up to 0.1 is "good" (0.25 and over "poor")
-const LAYOUT_SHIFT = () => new Promise((resolve) => {
-  const entries = [];
-  try {
-    new PerformanceObserver((l) => entries.push(...l.getEntries())).observe({ type: 'layout-shift', buffered: true });
-  } catch (e) { resolve(0); return; }
-  setTimeout(() => {
-    let worst = 0, sum = 0, first = 0, last = 0;
-    for (const e of entries) {
-      if (e.hadRecentInput) continue;
-      if (sum && (e.startTime - last > 1000 || e.startTime - first > 5000)) sum = 0;
-      if (!sum) first = e.startTime;
-      sum += e.value; last = e.startTime;
-      worst = Math.max(worst, sum);
+// Start this before releasing held data, so the entry sources still point at the DOM that
+// shifted.  The pre-release boxes also let us name a real growing thing above the moved content.
+const LAYOUT_SHIFT = (action) => {
+  if (action === 'start') {
+    // Document coords (getBoundingClientRect + current scroll), the space the findings report in.
+    const scroll = window.scrollY || 0;
+    const before = new Map();
+    for (const el of document.body.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect();
+      before.set(el, { x: r.x, y: r.y + scroll, w: r.width, h: r.height });
     }
-    resolve(worst);
-  }, 50);
-});
+    const state = window.__rlLayoutShift = { entries: [], before, scroll, start: performance.now(), fontLoadedAt: 0, fontFaces: [] };
+    try {
+      state.observer = new PerformanceObserver((l) => state.entries.push(...l.getEntries()));
+      state.observer.observe({ type: 'layout-shift', buffered: true });
+      if (document.fonts && document.fonts.status !== 'loaded') {
+        document.fonts.ready.then(() => {
+          // when the fonts loading at start finished, and the families that actually loaded (skip
+          // faces that failed or never started), so a shift in that moment can be blamed on the swap
+          state.fontLoadedAt = performance.now();
+          state.fontFaces = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => (f.family || '').replace(/^["']|["']$/g, '').toLowerCase()).filter(Boolean);
+        });
+      }
+    } catch (e) { window.__rlLayoutShift = null; }
+    return;
+  }
+  const state = window.__rlLayoutShift;
+  window.__rlLayoutShift = null;
+  if (!state) return { cls: 0, shifted: [], cause: null };
+  state.observer.disconnect();
+  // The CLS number first, on its own: a throw in the attribution below must never lose the
+  // warning master's rule reported. Everything stays inside this function: page.evaluate
+  // transports only its source, no module-level helpers.
+  let cls = 0, sum = 0, first = 0, last = 0;
+  for (const e of state.entries) {
+    if (e.hadRecentInput) continue;
+    if (sum && (e.startTime - last > 1000 || e.startTime - first > 5000)) sum = 0;
+    if (!sum) first = e.startTime;
+    sum += e.value; last = e.startTime;
+    if (sum > cls) cls = sum;
+  }
+  try {
+    return { cls, ...attributeShift(state) };
+  } catch (e) {
+    return { cls, shifted: [], cause: null };
+  }
+  function attributeShift(state) {
+    let worst = 0, sum = 0, first = 0, last = 0, windowEntries = [];
+    let active = [];
+    for (const e of state.entries) {
+      if (e.hadRecentInput) continue;
+      if (sum && (e.startTime - last > 1000 || e.startTime - first > 5000)) { sum = 0; active = []; }
+      if (!sum) first = e.startTime;
+      sum += e.value; last = e.startTime; active.push(e);
+      if (sum > worst) { worst = sum; windowEntries = active.slice(); }
+    }
+    const windowStart = windowEntries.length ? windowEntries[0].startTime : 0;
+    const windowEnd = windowEntries.length ? windowEntries[windowEntries.length - 1].startTime : 0;
+    // An <img>/<video>/<iframe> whose height comes from the intrinsic size, not CSS. Width/height
+    // attributes or an aspect-ratio mean the space is reserved, and so does a specified CSS height.
+    // Probed with a temporary inline `contain: size !important`: with a specified CSS height the box
+    // keeps it (1px and 1000px contain-intrinsic-size give the same rendered height); without one the
+    // intrinsic size wins and the box follows it. No clone, so positional selectors (:first-child,
+    // :only-child) still match, iframe/video sources are not re-requested, and no duplicate ids show.
+    const unsizedMedia = (media) => {
+      if (!media || media.hasAttribute('width') || media.hasAttribute('height')) return false;
+      const style = getComputedStyle(media);
+      if (style.aspectRatio && style.aspectRatio !== 'auto') return false;
+      const keep = media.getAttribute('style');
+      const rendered = media.getBoundingClientRect().height; // before the probe: below it equals h2
+      const w = media.getBoundingClientRect().width;
+      let sized = false;
+      try {
+        media.style.setProperty('contain', 'size', 'important');
+        media.style.setProperty('contain-intrinsic-size', `${Math.round(w)}px 1px`, 'important');
+        const h1 = media.getBoundingClientRect().height;
+        media.style.setProperty('contain-intrinsic-size', `${Math.round(w)}px 1000px`, 'important');
+        const h2 = media.getBoundingClientRect().height;
+        sized = Math.abs(h1 - h2) <= 1 && Math.abs(h1 - rendered) <= 1;
+      } catch (e) { /* treated as unsized */ }
+      if (keep === null) media.removeAttribute('style'); else media.setAttribute('style', keep);
+      // Chromium re-serializes the style attribute as the probe runs, so the remove above can leave
+      // style="" on an element that never had one; read it back (forces a sync) and remove again.
+      if (keep === null && media.getAttribute('style') !== null) media.removeAttribute('style');
+      return !sized;
+    };
+    // Not part of the flow above the moved content: out-of-flow boxes (a fixed toast, an absolute
+    // overlay, a sticky bar) cannot push anything down, so they are never the cause.
+    const outOfFlow = (el) => /^(fixed|absolute|sticky)$/.test(getComputedStyle(el).position);
+    const hOverlap = (x1, w1, x2, w2) => Math.min(x1 + w1, x2 + w2) - Math.max(x1, x2);
+    // in document coords: a candidate can only push the target down if it sits in the same column
+    const columnOverlap = (box, target) => hOverlap(box.x, box.w, target.x, target.w) >= Math.min(box.w, target.w) * 0.5;
+    // and its own growth must cover a real share of the distance the target moved, otherwise the
+    // shift is mostly unexplained by it (a sidebar badge growing 25px did not move content 360px)
+    const share = (growth, target) => growth >= Math.min(target.distance * 0.5, ((target.to && target.to.h) || Infinity) * 2) || growth >= target.distance;
+    // LayoutShift rects are clipped viewport coords; add the scroll so from/to are document coords like every other finding's rect.
+    // state.before boxes are already in document coords: round them, but never add the scroll again.
+    const scroll = state.scroll || 0;
+    const rect = (r) => r && { x: Math.round(r.x), y: Math.round(r.y + scroll), w: Math.round(r.width !== undefined ? r.width : r.w), h: Math.round(r.height !== undefined ? r.height : r.h) };
+    const docRect = (r) => r && { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width !== undefined ? r.width : r.w), h: Math.round(r.height !== undefined ? r.height : r.h) };
+    const moved = new Map();
+    for (const e of windowEntries) for (const s of e.sources || []) {
+      if (!s.node || s.node.nodeType !== 1 || !s.node.isConnected) continue;
+      if (!s.currentRect || (!s.currentRect.width && !s.currentRect.height)) continue; // appeared off screen
+      // Scrolling into view gives an empty previousRect: fall back to the start-of-pass box (document
+      // coords) so the distance is real, and skip the node when there is no earlier box at all.
+      const doc = s.previousRect && (s.previousRect.width || s.previousRect.height);
+      const prev = doc ? s.previousRect : state.before.get(s.node);
+      if (!prev) continue;
+      const prevY = doc ? prev.y + scroll : prev.y, prevX = prev.x || 0;
+      const distance = Math.abs(s.currentRect.y + scroll - prevY) + Math.abs(s.currentRect.x - prevX);
+      const old = moved.get(s.node);
+      if (!old || distance > old.distance) moved.set(s.node, { node: s.node, from: doc ? rect(prev) : docRect(prev), to: rect(s.currentRect), distance });
+    }
+    // the worst few is enough to see what moved; every entry's own rect is above the finding
+    const shifted = [...moved.values()].sort((a, b) => b.distance - a.distance).slice(0, 5).map((x) => ({ ...window.__renderlint.describe(x.node), from: x.from, to: x.to, distance: x.distance }));
+    const target = moved.size ? [...moved.values()].sort((a, b) => b.distance - a.distance)[0] : null;
+    let cause = null;
+    if (target) {
+      const beforeTarget = target.from || state.before.get(target.node);
+      if (beforeTarget) {
+        const candidates = [];
+        for (const [el, was] of state.before) {
+          if (!el.isConnected || el === target.node || el.contains(target.node)) continue;
+          const now = el.getBoundingClientRect();
+          const grew = now.height - was.h;
+          // It must have grown from above the old target, in the same column and in flow: this
+          // deliberately excludes unrelated updates (a sidebar filling up, a fixed toast).
+          if (grew > 1 && was.y + was.h <= beforeTarget.y + 1 && now.y + scroll <= beforeTarget.y + 1 && columnOverlap({ x: now.x, w: now.width }, beforeTarget) && share(grew, target) && !outOfFlow(el)) candidates.push({ el, was, now, grew });
+        }
+        candidates.sort((a, b) => b.grew - a.grew);
+        const c = candidates[0];
+        if (c) {
+          const d = window.__renderlint.describe(c.el);
+          // Blame media only when it is what grew the container (it is new since start, or its own box is
+          // most of the container's growth) and its height comes from the intrinsic size, not CSS. An
+          // unrelated logo sized by CSS inside a grown container is not the cause.
+          const media = c.el.matches('img,video,iframe') ? c.el : c.el.querySelector('img,video,iframe');
+          let unsized = false;
+          if (media) {
+            const mw = state.before.get(media);
+            const mr = media.getBoundingClientRect();
+            // Its own box must be most of the container's growth: a new but tiny icon inside a big
+            // inserted card is not what grew it, and neither is a CSS-sized logo.
+            const mediaGrew = mw ? mr.height - mw.h : mr.height;
+            if (mediaGrew >= c.grew * 0.5 && unsizedMedia(media)) unsized = true;
+          }
+          // `was` is already in document coords (round it, but never add the scroll again); `now` is a viewport rect that needs the scroll.
+          cause = { selector: d.selector, from: docRect(c.was), to: rect(c.now), grew: Math.round(c.grew), ...(unsized ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
+        } else {
+          // Nothing that was there at start grew above the target; look for content inserted above it since
+          // start (a banner, an ad slot): elements that were not there at start, now above its old top.
+          let inserted = [];
+          for (const el of document.body.querySelectorAll('*')) {
+            if (state.before.has(el) || el === target.node || el.contains(target.node)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.height <= 1 || r.y + scroll >= beforeTarget.y || outOfFlow(el)) continue;
+            if (!columnOverlap({ x: r.x, w: r.width }, beforeTarget) || !share(r.height, target)) continue;
+            if (inserted.some((o) => o.contains(el))) continue;
+            inserted = inserted.filter((o) => !el.contains(o));
+            inserted.push(el);
+          }
+          const el = inserted[0];
+          if (el) {
+            const d = window.__renderlint.describe(el);
+            const r = el.getBoundingClientRect();
+            const media = el.matches('img,video,iframe') ? el : el.querySelector('img,video,iframe');
+            // `r` is a viewport rect; from/to are document coords like every other finding's rect.
+            const to = rect(r);
+            cause = { selector: d.selector, inserted: true, from: { x: to.x, y: to.y, w: to.w, h: 0 }, to, ...(media && unsizedMedia(media) ? { unsized: window.__renderlint.selector(media), tag: media.tagName.toLowerCase() } : {}) };
+          }
+        }
+      }
+    }
+    if (!cause && state.fontLoadedAt) {
+      // Blame a web-font swap only when the fonts finished within or just before the worst window (the
+      // shift itself can be the swap), and, when a family is known, the moved element uses it.
+      const near = state.fontLoadedAt >= windowStart - 300 && state.fontLoadedAt <= windowEnd + 100;
+      // exact family match: the computed list 'Inter, sans-serif' must name the loaded face itself,
+      // not a different family that starts the same ('Interstate' is not 'Inter')
+      const families = target && target.node.isConnected ? (getComputedStyle(target.node).fontFamily || '').toLowerCase().split(',').map((f) => f.trim().replace(/^["']|["']$/g, '')) : [];
+      const family = state.fontFaces.find((f) => f && families.includes(f));
+      // a moved element but no matched loaded family (every @font-face failed or is unused) is not a font shift
+      if (near && (family || (!target && state.fontFaces.length))) cause = { font: true, ...(family ? { family } : {}) };
+    }
+    return { shifted, cause };
+  }
+};
 export async function checkLoadingState(page, { url, timeout = 30000, prepare, waitReady, shotFile, layoutShift = true, log = () => {} }) {
   const ctl = await requestControl(page);
   const origin = new URL(url).origin;
@@ -264,17 +435,29 @@ export async function checkLoadingState(page, { url, timeout = 30000, prepare, w
     await prepare();
     const look = await lookWhileWaiting(page);
     const held = ctl.held.slice();
+    await page.evaluate(LAYOUT_SHIFT, 'start').catch(() => {});
     ctl.release();
     await waitReady();
     const after = await lookAfterData(page);
     const found = [];
-    // content jumping as the data arrives (Core Web Vitals CLS: worst 5s window of shifts less than 1s apart)
-    const cls = await page.evaluate(LAYOUT_SHIFT).catch(() => 0);
+    // Core Web Vitals CLS: worst 5s window of shifts less than 1s apart.
+    const shift = await page.evaluate(LAYOUT_SHIFT, 'finish').catch(() => ({ cls: 0, shifted: [], cause: null }));
+    const cls = shift.cls || 0;
     if (process.env.RENDERLINT_DEBUG) log(`    loading: held ${held.length}, CLS ${cls.toFixed(3)}`);
     if (layoutShift && cls > POOR_CLS) {
-      found.push({ rule: 'layout-shift', severity: 'warn', selector: 'body',
-        message: `Content jumps when this page's data arrives (Cumulative Layout Shift ${cls.toFixed(2)} with the data ${WAIT_MS / 1000}s late; Core Web Vitals wants 0.1 or less): text and buttons move, so users lose their place or click the wrong thing. Reserve the space first: a skeleton the size of the content that is coming, min-height on areas filled by data, width and height (or aspect-ratio) on images, and no banners inserted above content already shown.`,
-        details: { cls: +cls.toFixed(3), requests: held.map((r) => r.method + ' ' + r.url) } });
+      const main = shift.shifted && shift.shifted[0];
+      const cause = shift.cause;
+      const why = cause && cause.unsized && cause.inserted ? ` ${cause.selector} was inserted above it (grew to ${cause.to.h}px) and contains ${cause.unsized}, ${/^[aeiou]/i.test(cause.tag) ? 'an' : 'a'} ${cause.tag} without width/height or aspect-ratio.`
+        : cause && cause.unsized ? ` ${cause.selector} grew from ${cause.from.h} to ${cause.to.h}px and contains ${cause.unsized}, ${/^[aeiou]/i.test(cause.tag) ? 'an' : 'a'} ${cause.tag} without width/height or aspect-ratio.`
+        : cause && cause.inserted ? ` ${cause.selector} was inserted above it (grew to ${cause.to.h}px).`
+        : cause && cause.font ? ` A web font${cause.family ? ` (${cause.family})` : ''} finished loading during this window.`
+          : cause ? ` ${cause.selector} grew from ${cause.from.h} to ${cause.to.h}px above it.`
+            : ' The cause could not be determined from the layout-shift entries.';
+      const layoutShot = shotFile && main && await (async () => writeMarked(shotFile.replace(/-loading(\.png)?$/, '-layout-shift$1'), after.c, [main.rect]))().catch(() => undefined);
+      found.push({ rule: 'layout-shift', severity: 'warn', selector: main ? main.selector : 'body', rect: main && main.rect, text: main && main.text, source: main && main.source,
+        ...(layoutShot ? { screenshot: layoutShot, ownShot: true } : {}),
+        message: `Content jumps when this page's data arrives (Cumulative Layout Shift ${cls.toFixed(2)} with the data ${WAIT_MS / 1000}s late; Core Web Vitals wants 0.1 or less): text and buttons move, so users lose their place or click the wrong thing.${why} Reserve the space first: a skeleton the size of the content that is coming, min-height on areas filled by data, width and height (or aspect-ratio) on images, and no banners inserted above content already shown.`,
+        details: { cls: +cls.toFixed(3), requests: held.map((r) => r.method + ' ' + r.url), shifted: (shift.shifted || []).map(({ selector, from, to }) => ({ selector, from, to })), cause } });
     }
     const { blank } = blankWhileWaiting(look, after);
     if (!blank.length) return found;

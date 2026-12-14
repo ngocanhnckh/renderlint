@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Docs</title><link rel="stylesheet" href="_style.css">
+<script src="freeze-lib.js"></script></head>
+<body><main><h1>Docs</h1>
+<!-- The defect: freeze-lib.js blocks the main thread ~800ms on load. Today renderlint reports ui-freeze on "body"
+     with no culprit; it should name freeze-lib.js and buildSearchIndex (Long Animation Frames script attribution). -->
+<div class="card"><p>Search the docs, or browse the guides below.</p><input aria-label="Search" placeholder="Search"></div>
+</main></body></html>

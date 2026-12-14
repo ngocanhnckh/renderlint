@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check } from '../src/index.js';
 import { launchBrowser } from '../src/browser.js';
+import { serveStatic } from '../src/server.js';
 import { testValue } from '../src/ux.js';
 import { emptyLists } from '../src/waiting.js';
 
@@ -50,11 +51,111 @@ test('text ending in "…" that is not a loading message ("More…") does not co
 test('a banner pushed in above the content when the data arrives: layout-shift', async () => {
   const res = await run('shift.html');
   assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#list/);
+  assert.match(shift.message, /#promo/);
+  assert.ok(shift.rect);
+  assert.ok(shift.details.shifted.some((s) => /#list/.test(s.selector)));
+});
+
+test('an unsized cover inserted above a story names the moved content and cause', async () => {
+  const res = await run('shift-image.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#story/);
+  assert.match(shift.message, /#cover/);
+  assert.match(shift.message, /img without width\/height/);
+  assert.ok(shift.details.cause.unsized);
+});
+
+test('a CSS-sized logo inside the grown container is not blamed as unsized media', async () => {
+  const res = await run('shift-css-image.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /#promo/);
+  assert.doesNotMatch(shift.message, /without width\/height/);
+  assert.equal(shift.details.cause.unsized, undefined);
+});
+
+test('a banner inserted directly above the content is named as newly inserted content', async () => {
+  const res = await run('shift-insert.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#list/);
+  assert.match(shift.message, /#banner/);
+  assert.match(shift.message, /inserted above/);
+  assert.ok(shift.details.cause.inserted);
+});
+
+test('a shift with nothing left to explain it reports the cause as unknown', async () => {
+  const res = await run('shift-unknown.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /could not be determined/);
+  assert.equal(shift.details.cause, null);
+});
+
+// False-cause probes from review: an update somewhere else on the page must never be named.
+for (const [file, wrong] of [['shift-sidebar.html', /#side/], ['shift-toast.html', /#toast/], ['shift-sidegrow.html', /#badge/]]) {
+  test(`an unrelated update (${wrong} in ${file}) is not named as the cause`, async () => {
+    const res = await run(file);
+    const shifts = found(res).filter((i) => i.rule === 'layout-shift');
+    assert.equal(shifts.length, 1, dump(res));
+    const shift = shifts[0];
+    assert.match(shift.message, /could not be determined/, dump(res));
+    assert.equal(shift.details.cause, null);
+    assert.doesNotMatch(shift.message, wrong);
+  });
+}
+
+test('a CSS height with a fraction is not blamed as unsized media', async () => {
+  const res = await run('shift-cssfrac.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /#cover/);
+  assert.doesNotMatch(shift.message, /without width\/height/);
+  assert.equal(shift.details.cause.unsized, undefined);
+});
+
+test('an unsized image whose rendered height is an integer is still named', async () => {
+  const res = await run('shift-unsized-int.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#story/);
+  assert.match(shift.message, /#cover/);
+  assert.match(shift.message, /img without width\/height/);
+  assert.ok(shift.details.cause.unsized);
+});
+
+test('a CSS height behind a positional selector (:first-child) is not blamed as unsized media', async () => {
+  const res = await run('shift-firstchild.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.message, /#cover/);
+  assert.doesNotMatch(shift.message, /without width\/height/);
+  assert.equal(shift.details.cause.unsized, undefined);
 });
 
 test('loading: false skips the pass', async () => {
   const res = await run('blank.html', { loading: false });
   assert.deepEqual(found(res), []);
+});
+
+test('on a scrolled page every reported rect is in document coordinates', async () => {
+  const res = await run('shift-scroll.html');
+  assert.deepEqual(found(res).map((i) => i.rule), ['layout-shift'], dump(res));
+  const shift = found(res)[0];
+  assert.match(shift.selector, /#list/);
+  const list = shift.details.shifted.find((s) => /#list/.test(s.selector));
+  assert.ok(list, dump(res));
+  // the list sat ~715px down the document before the data (600px intro + the card above it),
+  // not 1215 (scroll added twice) and not 215 (viewport coords)
+  assert.ok(list.from.y >= 700 && list.from.y <= 730, JSON.stringify(list));
+  // the distance moved is in the same (document) space as the cause's growth (the 394px card +
+  // padding/border, plus its collapsed margin), and the cause's from/to stay one continuous box
+  assert.ok(list.to.y - list.from.y >= shift.details.cause.grew, JSON.stringify(shift.details.cause));
+  assert.ok(list.to.y - list.from.y - shift.details.cause.grew <= 24, JSON.stringify(shift.details.cause));
+  assert.ok(Math.abs(shift.details.cause.from.y + shift.details.cause.grew - shift.details.cause.to.y - shift.details.cause.to.h) <= 1, JSON.stringify(shift.details.cause));
 });
 
 test('--ux: each kind of action is clicked and judged', async () => {
@@ -67,6 +168,9 @@ test('--ux: each kind of action is clicked and judged', async () => {
   assert.deepEqual(labels('double-submit'), ['Save changes'], all);
   assert.deepEqual(labels('dead-control'), ['Export CSV'], all);
   assert.deepEqual(labels('ui-freeze'), ['Generate report'], all);
+  const freeze = by('ui-freeze')[0];
+  assert.match(freeze.message, /\/report\.js ran 0\.7s of it/, all); // the handler lives in the external report.js
+  assert.ok(freeze.details.scripts.every((s) => s.url), JSON.stringify(freeze.details.scripts)); // URL-less (injected) scripts are dropped
   assert.deepEqual(labels('error-feedback'), ['Refresh', 'Save changes'], all);
   assert.ok(by('error-feedback').every((i) => /HTTP 500/.test(i.message)), all);
   assert.deepEqual(by('loading-state'), [], all); // the page's own load shows a skeleton
@@ -94,6 +198,63 @@ test('--ux: main content behind a 4.5s request is slow-render; a mock can delay 
   assert.equal(slow.length, 1, dump(res));
   assert.ok(slow[0].details.lcpMs > 4000);
   assert.deepEqual(found(res).filter((i) => i.rule === 'loading-state'), [], dump(res)); // it shows a skeleton
+});
+
+test('--ux: a script that freezes the load: ui-freeze names the file and function', async () => {
+  const res = await run('freeze-script.html', { ux: true });
+  const f = found(res).filter((i) => i.rule === 'ui-freeze');
+  assert.equal(f.length, 1, dump(res));
+  assert.match(f[0].message, /freeze-lib\.js/);
+  assert.match(f[0].message, /buildSearchIndex/);
+  assert.match(f[0].message, /on the load event/);
+  assert.ok(f[0].details.scripts.every((s) => s.url), JSON.stringify(f[0].details.scripts)); // injected scripts can't be blamed
+});
+
+test('--ux: a freeze whose time is all in builtins (JSON.parse/sort): the caller is named, not the builtin', async () => {
+  const res = await run('freeze-builtins.html', { ux: true });
+  const f = found(res).filter((i) => i.rule === 'ui-freeze');
+  assert.equal(f.length, 1, dump(res));
+  assert.match(f[0].message, /indexCustomers in \/freeze-builtins\.js/, dump(res));
+  assert.doesNotMatch(f[0].message, /JSON\.parse|\bsort\b(?!\s+(await|chunks|virtualized))/);
+});
+
+test('--ux: main content behind a slow request: slow-render names the LCP element', async () => {
+  const res = await run('slow-hero.html', { ux: true, mock: { '**/slow.json': { json: { summary: 'This month you processed 1,204 orders from 312 customers, with revenue up 12% on last month. Refunds stayed under 2% and the average order value rose to $40.04. Your top region was the Pacific Northwest.' }, delay: 4500 } } });
+  const slow = found(res).filter((i) => i.rule === 'slow-render');
+  assert.equal(slow.length, 1, dump(res));
+  assert.equal(slow[0].selector, '#summary');
+});
+
+test('--ux: heavy main-thread work on load stays under the freeze bar unthrottled, and crosses it with cpuThrottle: 4', async () => {
+  // Calibrate the fixture's fixed amount of work for this machine: time the unthrottled loop and
+  // pick iterations targeting ~250ms (clearly under the 500ms freeze bar), so at 4x the same work
+  // is clearly over it even on a slower CI box.
+  const iters = await (async () => {
+    const ctx = await browser.newContext();
+    try {
+      const page = await ctx.newPage();
+      const ms = await page.evaluate(() => {
+        const t0 = performance.now();
+        let h = 0; for (let i = 0; i < 1e7; i++) h = (h * 31 + i) | 0;
+        return performance.now() - t0;
+      });
+      return Math.round(1e7 * 250 / ms);
+    } finally { await ctx.close(); }
+  })();
+  const srv = await serveStatic(dir);
+  const runHeavy = (extra) => check({
+    targets: [`${srv.url}/heavy.html?n=${iters}`], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+    config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), viewports: [375], colorSchemes: ['light'], sweep: false, stress: false, ...extra },
+  });
+  try {
+    const plain = await runHeavy({ ux: true });
+    assert.deepEqual(found(plain).filter((i) => i.rule === 'ui-freeze'), [], dump(plain));
+    const res = await runHeavy({ ux: true, cpuThrottle: 4 });
+    const f = found(res).filter((i) => i.rule === 'ui-freeze');
+    assert.equal(f.length, 1, dump(res));
+    assert.match(f[0].message, /CPU slowed 4x/);
+    assert.equal(f[0].details.cpuThrottle, 4);
+  } finally { await srv.close(); }
 });
 
 test('test data for forms', () => {

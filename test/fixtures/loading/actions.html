@@ -4,6 +4,7 @@
 <body><main><h1>Store settings</h1>
 <div class="card" id="list" style="min-height:240px"><div class="bone"></div><div class="bone"></div><div class="bone"></div></div>
 <div class="card"><button id="refresh">Refresh</button><button id="reload">Reload</button><button id="export">Export CSV</button><button id="report">Generate report</button><button id="copy">Copy link</button><a href="/account/delete">Delete account</a></div>
+<script src="report.js"></script>
 <form class="card" id="f"><label>Store name<input name="store" required></label><label>Email<input name="email" type="email" required></label><button>Save changes</button></form>
 <form class="card" id="g"><label>Display name<input name="display" required></label><button>Update profile</button></form>
 </main>
@@ -19,7 +20,7 @@ document.getElementById('refresh').onclick = () => load().then((d) => { list.inn
 const rl = document.getElementById('reload');
 rl.onclick = () => { rl.disabled = true; rl.textContent = 'Reloading…'; load().then((d) => { list.innerHTML = '<p>Reloaded ' + Date.now() + '</p>' + rows(d); }, () => { list.innerHTML = '<p role="alert">Couldn\'t reload. Try again.</p>'; }).finally(() => { rl.disabled = false; rl.textContent = 'Reload'; }); };
 document.getElementById('export').onclick = () => {};
-document.getElementById('report').onclick = () => { const t = performance.now(); while (performance.now() - t < 700); document.getElementById('report').textContent = 'Report ready'; };
+// "Generate report"'s handler lives in report.js (loaded above)
 document.getElementById('copy').onclick = (e) => { e.target.textContent = 'Copied!'; };
 // saves twice on a double click, says nothing on failure
 document.getElementById('f').onsubmit = (e) => { e.preventDefault(); fetch('/api/settings', { method: 'POST', body: new FormData(e.target) }).then((r) => { if (r.ok) document.body.insertAdjacentHTML('beforeend', '<div class="toast">Settings saved</div>'); }).catch(() => {}); };
