@@ -140,11 +140,22 @@ async function runHook() {
     return 0;
   }
   if (result.stats.errors === 0) {
-    // A failed budget alone blocked the run: the findings stay warnings, so don't tell the agent to "fix every error".
     const failedBudgets = (result.assertions || []).filter((r) => !r.passed);
+    if (failedBudgets.length) {
+      // Failed budgets alone blocked the run: the findings stay warnings, so don't tell the agent to "fix every error".
+      process.stderr.write(
+        `renderlint found 0 UI error(s) in the rendered app${scope}, but ${budgetSummary(failedBudgets)}. You are not done: fix the budgeted finding(s) in the source code to bring them under their budget, ` +
+        'then finish. Don\'t edit the budgets, run `renderlint baseline` or edit renderlint-baseline.json to get done: only the user changes budgets or the baseline.\n\n' +
+        formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
+      return 2;
+    }
+    // ok is false with no errors and no failed budget (failOn: "warn" with warnings left).
     process.stderr.write(
-      `renderlint found 0 UI error(s) in the rendered app${scope}, but ${budgetSummary(failedBudgets)}. You are not done: bring the budgeted finding(s) under their budget (in the source code, or by raising the budget with the user's OK), ` +
-      'then finish. Don\'t edit the budgets, run `renderlint baseline` or edit renderlint-baseline.json to get done: only the user decides what it accepts.\n\n' +
+      `renderlint found 0 UI error(s) but ${result.stats.warnings} warning(s) in the rendered app${scope}, and failOn is "warn". You are not done: fix every warning below (in the source code), ` +
+      'then finish. Each finding says what to change; "How to fix" at the end has more. Don\'t silence a finding to get done: ' +
+      'only if the user wants it that way, mark the element with data-renderlint-ignore="<rule>" and data-renderlint-reason="…", ' +
+      'or, for a finding at a source line, put `// renderlint-ignore <rule> -- <reason>` on the line above. ' +
+      'Don\'t run `renderlint baseline` or edit renderlint-baseline.json either: only the user decides what it accepts.\n\n' +
       formatPretty(result, { maxPerRule: 8, cwd }) + '\n');
     return 2;
   }

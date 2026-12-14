@@ -65,8 +65,19 @@ test('hook: failed budgets with 0 errors block on the budgets, not on "fix every
   const r = await runHook(dir, result);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /renderlint found 0 UI error\(s\) in the rendered app, but assertion budgets failed: dead-link: 3 found in 1 grouped finding\(s\), budget 0; tap-target: 2 found, budget 0\./);
-  assert.match(r.stderr, /bring the budgeted finding\(s\) under their budget/);
+  assert.match(r.stderr, /fix the budgeted finding\(s\) in the source code to bring them under their budget/);
+  assert.doesNotMatch(r.stderr, /raising the budget/);
   assert.doesNotMatch(r.stderr, /fix every error below/);
+});
+
+test('hook: failOn warn with warnings and 0 errors keeps the fix-the-warnings message, no empty budget list', async (t) => {
+  const dir = project();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const r = await runHook(dir, { ok: false, stats: { errors: 0, warnings: 2 }, issues: [], assertions: [] });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /renderlint found 0 UI error\(s\) but 2 warning\(s\) in the rendered app/);
+  assert.match(r.stderr, /fix every warning below/);
+  assert.doesNotMatch(r.stderr, /assertion budgets failed/);
 });
 
 test('hook: one failed budget is worded as "assert <pattern> failed"', async (t) => {
