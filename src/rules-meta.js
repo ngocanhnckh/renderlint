@@ -54,7 +54,7 @@ export const RULES = {
   'text-overlap': {
     severity: 'error',
     category: 'overlap',
-    summary: 'Two pieces of text are drawn on top of each other — overlapping labels in charts, diagrams, absolutely positioned captions, or collapsed layouts.',
+    summary: 'Two pieces of text are drawn on top of each other — overlapping labels in charts, diagrams, absolutely positioned captions, or collapsed layouts — or a line of text is drawn over a button, field, select or textarea by more than 3px each way (judged on the text\'s line boxes). Not reported for text over a control: its own content or label, a floating label on its field, a badge placed against a control-sized wrapper, text on its own background (tooltip, menu, chip), and text hidden under or over an opaque layer.',
     fix: 'Give elements space (no fixed heights, avoid absolute positioning for flowing content). For charts: reduce tick count, rotate or truncate labels, increase chart margins, or use a legend instead of inline labels.',
   },
   'text-near-overlap': {

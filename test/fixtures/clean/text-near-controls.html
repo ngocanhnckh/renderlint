@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>t</title><style>
+body{font:16px/1.4 sans-serif;margin:40px;color:#111;background:#fff}
+section{margin-bottom:56px;position:relative}
+button,input,select{height:36px;box-sizing:border-box;padding:0 12px}
+/* Material-style floating label on a field */
+.field{position:relative;width:260px}.field input{width:100%}
+.field label{position:absolute;left:8px;top:-8px;font-size:12px;background:#fff;padding:0 4px}
+.field2{position:relative;width:260px}.field2 input{width:100%}
+.field2 .hint{position:absolute;left:10px;top:8px;font-size:14px;color:#666;pointer-events:none}
+/* count badge on an icon button */
+.iconbtn{position:relative;display:inline-block}.iconbtn button{width:40px}
+.iconbtn .n{position:absolute;top:-6px;right:-8px;background:#d00;color:#fff;font-size:12px;border-radius:9px;padding:0 5px}
+.iconbtn .tag{position:absolute;top:-10px;left:30px;white-space:nowrap;font-size:12px;color:#a00}
+/* tooltip and menu over controls */
+.tipwrap{position:relative;display:inline-block}
+.tip{position:absolute;left:0;top:26px;background:#222;color:#fff;font-size:13px;padding:6px 10px;border-radius:4px;white-space:nowrap}
+.menu{position:absolute;left:0;top:30px;background:#fff;border:1px solid #888;padding:6px 10px;width:120px}
+/* wrapped link whose union box covers the button but line boxes don't */
+.wrapbox{width:220px}.wrapbox a{color:#06c}
+.row{display:flex;gap:8px;align-items:center}
+.hidden1{position:absolute;left:0;top:-10px;visibility:hidden}.hidden2{position:absolute;left:60px;top:-10px;opacity:0}
+.clip{position:absolute;left:0;top:-10px;width:0;overflow:hidden;white-space:nowrap}
+.cover{position:relative}.cover button{background:#06c;color:#fff;border:0;position:relative}
+.under{position:absolute;left:4px;top:-4px;z-index:-1}
+</style></head><body><main>
+<section><div class="field"><input id="n" type="text" aria-label="Name"><label for="n">Full name</label></div></section>
+<section><div class="field2"><input type="text" aria-label="Email"><span class="hint">name@example.com</span></div></section>
+<section><label>Subscribe <input type="checkbox"> to updates</label> <label for="q">Quantity</label><input id="q" type="number" style="width:80px"></section>
+<section><div class="iconbtn"><button type="button" aria-label="Inbox">&#9993;</button><span class="n">12</span></div>
+ <div class="iconbtn" style="margin-left:40px"><button type="button" aria-label="Alerts">&#9888;</button><span class="tag">Beta soon</span></div></section>
+<section><div class="tipwrap"><button type="button">Hover me</button><div class="tip">Saves your draft</div></div>
+ <div class="tipwrap" style="margin-left:0;margin-top:70px;display:block;width:120px"><button type="button">Menu</button><div class="menu">Account settings</div></div></section>
+<section><div class="wrapbox"><a href="/x">a long link that wraps over two lines of text here</a> and more text after the link goes on</div><button type="button">Next step</button></section>
+<section><div class="row"><span class="hidden1">Hidden label</span><span class="hidden2">Faint label</span><span class="clip">Clipped label</span><button type="button">Again</button><button type="button">Good</button></div></section>
+</main></body></html>
