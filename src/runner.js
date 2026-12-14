@@ -6,7 +6,7 @@ import { analyzerSource } from './analyzer/bundle.js';
 import { measureContrast } from './contrast.js';
 import { measureDropdowns, checkMenus, checkTooltips, parkPointer } from './controls.js';
 import { checkLoadingState } from './waiting.js';
-import { uxPass, UX_PERF } from './ux.js';
+import { uxPass, UX_PERF, resetThrottleNote } from './ux.js';
 import { dialogAdvice, RULES } from './rules-meta.js';
 import { collectAudits } from './audits.js';
 import { stressJson } from './stress-data.js';
@@ -250,6 +250,7 @@ export function looksDestructive(href) {
 // session: an existing signed-in state ({ storageState, initScript }) instead of config.auth, e.g. a test's.
 // replay: the pages are re-opened from a test's state: one that lands elsewhere is skipped, not checked.
 export async function runChecks(browser, { urls, config, log = () => {}, session: given = null, replay = false, serverLog = null, coverage = null }) {
+  resetThrottleNote(); // the "throttling unavailable" note may be logged again each check() run
   const allViewports = config.viewports;
   const outDir = config.outputDir;
   if (config.screenshots) mkdirSync(join(outDir, 'screens'), { recursive: true });
