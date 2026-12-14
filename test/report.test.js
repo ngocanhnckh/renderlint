@@ -147,6 +147,13 @@ test('the summary states whether the run passed (result.ok), and why not', () =>
   assert.ok(budgets.includes('⚠ assert &quot;emoji&quot; (warn): emoji: 1 found, budget 0'), 'failed warn budget listed');
   assert.ok(budgets.includes('✖ Failed — 1 assertion budget(s) exceeded'), 'verdict names the budgets');
   assert.ok(budgets.includes('Assertion budgets (renderlint:recommended): 1 of 3 passed'), 'budget tally');
+  // under failOn: "warn" a failed warn-level budget fails the run too (as in index.js), so the verdict counts it
+  const warnGate = html({
+    ok: false,
+    config: { ...minimal.config, failOn: 'warn', assert: { preset: 'renderlint:recommended' } },
+    assertions: [{ pattern: 'emoji', level: 'warn', maxCount: 0, count: 1, passed: false, message: 'assert "emoji" (warn): emoji: 1 found, budget 0' }],
+  });
+  assert.ok(warnGate.includes('✖ Failed — 1 assertion budget(s) exceeded'), 'warn-level budget fails under failOn warn');
   assert.ok(budgets.includes('✖ assert &quot;*&quot; (error): all rules: 2 found, budget 0'), 'failed budget line, escaped');
   assert.ok(!budgets.includes('budget 5 — ok<'), 'passed budgets are not listed one by one');
   // The baseline note appears in the summary when findings are known, and stays out otherwise.

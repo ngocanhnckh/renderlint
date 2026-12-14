@@ -81,7 +81,7 @@ if (process.env.NODE_ENV === 'development') import('@yitec/renderlint/client').t
 { "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "npx renderlint hook", "timeout": 600 }] }] } }
 ```
 
-When Claude is about to finish a turn in which UI files changed, the hook runs renderlint. If errors remain, the report is fed back to Claude (exit code 2) and it keeps working. It never blocks more than 4 times in a row and does nothing when no UI file changed.
+When Claude is about to finish a turn in which UI files changed, the hook runs renderlint. If errors remain, the report is fed back to Claude (exit code 2) and it keeps working. A failed error-level assertion budget blocks the same way; when the findings have 0 errors, the hook names the failed budget(s) instead of saying "fix every error". It never blocks more than 4 times in a row and does nothing when no UI file changed.
 
 ## Other agents (Codex, Cursor, Copilot, Gemini CLI, Windsurf, Aider, Amp, Zed…)
 

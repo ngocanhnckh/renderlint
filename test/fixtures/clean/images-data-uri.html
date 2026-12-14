@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="unsized-image,image-resolution"><title>Inline data: images</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:900px}
+.gimg{position:relative;overflow:hidden;max-width:400px}
+.gimg .real{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.logo{display:block;width:240px;height:80px}
+.icon{width:32px;height:32px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid #999;border-radius:6px;text-decoration:none;color:#111}
+.btn svg{width:20px;height:20px}</style></head><body>
+<h1>Inline data: images load with the page</h1>
+<!-- Gatsby (gatsby-plugin-image): the sizer is an empty aria-hidden data: SVG that only reserves
+     the aspect box; the real picture sits absolutely over it. It loads with the page, so it can
+     never shift the layout: unsized-image and image-resolution must stay silent. -->
+<div class="gimg">
+  <img aria-hidden="true" alt="" src="data:image/svg+xml;charset=utf-8,%3Csvg%20height='300'%20width='400'%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%3E%3C/svg%3E" style="display:block;width:100%">
+  <picture><source srcset="photo-400x300.png"><img class="real" src="photo-400x300.png" alt="Team at the offsite" width="400" height="300"></picture>
+</div>
+<!-- A decorative presentation image with an empty alt. -->
+<img role="presentation" alt="" src="photo-400x300.png" style="width:100%;max-width:400px">
+<!-- An inline data: SVG logo and icon (the svelte.dev pattern: inline SVG icons never load). -->
+<img class="logo" alt="Acme" src="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20240%2080'%3E%3Crect%20width='240'%20height='80'%20fill='%23333'/%3E%3Ctext%20x='16'%20y='52'%20font-size='40'%20fill='white'%3EAcme%3C/text%3E%3C/svg%3E">
+<a class="btn" href="/docs"><svg viewBox="0 0 20 20"><path d="M3 10h14M11 4l6 6-6 6" stroke="currentColor" fill="none" stroke-width="2"/></svg>Docs</a>
+</body></html>

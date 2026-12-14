@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { loadConfig, normalize } from '../config.js';
 import { mergeIssues, formatPretty, formatMarkdown, formatHtml } from '../report.js';
+import { applyAssertions } from '../assertions.js';
 import { runDir } from './playwright.js';
 
 export default class RenderlintReporter {
@@ -58,7 +59,9 @@ export default class RenderlintReporter {
     if (!pages.length && !notes.length) return undefined; // the fixture wasn't used
     // the widths the fixture checked (its options may differ from renderlint.config)
     if (widths.size) config.viewports = Array.from(widths).sort((a, b) => a - b).map((width) => ({ width, height: 0 }));
-    const issues = mergeIssues(raw, config);
+    const issues0 = mergeIssues(raw, config);
+    // assert block: same gate as a normal run (budgets, re-severed findings); no baseline here
+    const { issues, results: assertionResults } = config.assert ? applyAssertions(issues0, config) : { issues: issues0, results: [] };
     const schemes = Array.from(new Set(raw.map((i) => i.scheme).filter(Boolean)));
     const stats = {
       errors: issues.filter((i) => i.severity === 'error').reduce((n, i) => n + (i.count || 1), 0),
@@ -67,10 +70,12 @@ export default class RenderlintReporter {
       schemes: schemes.length ? schemes : ['light'], suppressed: 0,
     };
     const failOn = this.options.failOn || config.failOn;
-    const ok = failOn === 'never' ? true : failOn === 'warn' ? stats.errors + stats.warnings === 0 : stats.errors === 0;
+    let ok = failOn === 'never' ? true : failOn === 'warn' ? stats.errors + stats.warnings === 0 : stats.errors === 0;
+    if (failOn !== 'never' && assertionResults.some((r) => !r.passed && (r.level === 'error' || (r.level === 'warn' && failOn === 'warn')))) ok = false;
     const result = { ok, issues, pages, stats, config };
+    if (assertionResults.length) result.assertions = assertionResults;
     mkdirSync(config.outputDir, { recursive: true });
-    writeFileSync(join(config.outputDir, 'report.json'), JSON.stringify({ ok, stats, pages, notes, issues }, null, 2));
+    writeFileSync(join(config.outputDir, 'report.json'), JSON.stringify({ ok, stats, pages, notes, issues, ...(assertionResults.length ? { assertions: assertionResults } : {}) }, null, 2));
     writeFileSync(join(config.outputDir, 'report.md'), formatMarkdown(result));
     writeFileSync(join(config.outputDir, 'report.html'), formatHtml(result));
     const live = pages.filter((p) => p.mode === 'in place').length;

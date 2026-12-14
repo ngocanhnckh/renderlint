@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { RULES, IGNORE_HELP } from './rules-meta.js';
+import { formatAssertions } from './assertions.js';
 import { effectiveSeverity, groupKey } from './runner.js';
 
 export function mergeIssues(raw, config) {
@@ -68,6 +69,12 @@ const ELEMENTOR_FIX = {
   'icon-misaligned': 'set Vertical Align / Icon Position in the widget, or Align Items: Center on the container.',
 };
 
+// The gate results of the assert block (LHCI-style budgets): one line each.
+export function assertionsSection(result, colors) {
+  if (!result.assertions || !result.assertions.length) return [];
+  return [bold('Assertions') + dim(` (${result.config.assert.preset})`), ...formatAssertions(result.assertions, colors)];
+}
+
 function sourceStr(src) {
   if (!src) return '';
   if (src.elementor) {
@@ -129,6 +136,8 @@ export function formatPretty(result, { maxPerRule = 12, cwd = process.cwd() } = 
   if (!issues.length) {
     lines.push(green(stats.baseline ? '✔ No new UI defects.' : '✔ No UI defects found.'));
     lines.push(...progressLines(stats));
+    const assertions = assertionsSection(result, { red, yellow, green, dim, bold });
+    if (assertions.length) lines.push('', ...assertions);
     return lines.join('\n');
   }
   lines.push('');
@@ -173,9 +182,14 @@ export function formatPretty(result, { maxPerRule = 12, cwd = process.cwd() } = 
   lines.push('');
   lines.push(dim(IGNORE_HELP));
   const e = stats.errors, w = stats.warnings;
+  // only a failed error-level budget makes the gate fail without errors in the findings themselves
+  // (a failed warn-level budget fails the run under failOn: "warn", where w is then non-zero anyway)
+  const budgetFailed = config.failOn !== 'never' && (result.assertions || []).some((r) => !r.passed && r.level === 'error');
   lines.push('');
   lines.push(...progressLines(stats));
-  lines.push((e ? red(bold(`✖ ${e} error(s)`)) : green('✔ 0 errors')) + ', ' + (w ? yellow(`${w} warning(s)`) : '0 warnings') +
+  const assertions = assertionsSection(result, { red, yellow, green, dim, bold });
+  if (assertions.length) lines.push(...assertions, '');
+  lines.push((e ? red(bold(`✖ ${e} error(s)`)) : budgetFailed ? red(bold('✖ 0 errors · budget failed')) : green('✔ 0 errors')) + ', ' + (w ? yellow(`${w} warning(s)`) : '0 warnings') +
     (stats.suppressed ? dim(` · ${stats.suppressed} element(s) marked data-renderlint-ignore`) : '') +
     dim(' · screenshots in ' + relative(cwd, config.outputDir) + '/screens'));
   return lines.join('\n');
@@ -213,15 +227,21 @@ export function formatMarkdown(result) {
     if (i.pages.length) out.push(`  - pages ${i.pages.join(', ')} · viewports ${i.viewports.join(', ')}${i.schemes && i.schemes.length === 1 && i.schemes[0] === 'dark' ? ' · dark mode only' : ''}`);
     if (i.markers.length) out.push(`  - screenshot \`${i.markers[0].screenshot}\` marker #${i.markers[0].n}`);
   }
+  if (result.assertions && result.assertions.length) {
+    out.push('', `## Assertions (${result.config.assert.preset})`, '');
+    for (const a of result.assertions) out.push(`- ${a.passed ? '✔' : a.level === 'error' ? '✖' : '⚠'} ${a.message}`);
+  }
   return out.join('\n');
 }
 
 export function formatGithub(result) {
-  return result.issues.filter((i) => !i.known).map((i) => {
+  const findings = result.issues.filter((i) => !i.known).map((i) => {
     const level = i.severity === 'error' ? 'error' : 'warning';
     const loc = i.file ? `file=${i.file},line=${i.line},col=${i.column},` : (i.source && i.source.file && !/^https?:/.test(i.source.file) ? `file=${i.source.file.replace(/^\//, '')},line=${i.source.line || 1},` : '');
     return `::${level} ${loc}title=renderlint ${i.rule}::${i.message}${i.selector ? ` (${i.selector}${i.pages.length ? ' on ' + i.pages.join(', ') : ''})` : ''}`;
-  }).join('\n');
+  });
+  const asserts = (result.assertions || []).filter((a) => !a.passed).map((a) => `::${a.level === 'error' ? 'error' : 'warning'} title=renderlint assert ${a.pattern}::${a.message}`);
+  return [...findings, ...asserts].join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -439,8 +459,9 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
   const failReasons = [];
   if (stats.errors) failReasons.push(`${stats.errors} error(s)`);
   if (config.failOn === 'warn' && stats.warnings) failReasons.push(`${stats.warnings} warning(s) (failOn: warn)`);
-  const failedErrorBudgets = failedBudgets.filter((a) => a.level === 'error'); // warn-level budgets don't fail the run
-  if (failedErrorBudgets.length) failReasons.push(`${failedErrorBudgets.length} assertion budget(s) exceeded`);
+  // the budgets that fail the run, as in index.js: error-level ones, and warn-level ones under failOn: "warn"
+  const failingBudgets = failedBudgets.filter((a) => a.level === 'error' || (a.level === 'warn' && config.failOn === 'warn'));
+  if (failingBudgets.length) failReasons.push(`${failingBudgets.length} assertion budget(s) exceeded`);
   if (gate.length) failReasons.push('coverage gate failed');
   const budgetLines = assertions.length
     ? `<p class="note">Assertion budgets (${esc(config.assert && config.assert.preset || '')}): ${assertions.filter((a) => a.passed).length} of ${assertions.length} passed</p>\n` +
