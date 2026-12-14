@@ -330,7 +330,7 @@ export const RULES = {
   'layout-shift': {
     severity: 'warn',
     category: 'ux',
-    summary: 'Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. Measured while the loading-state check holds the page\'s data for a second and releases it.',
+    summary: 'Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. The finding names the most-shifted element and, when the browser\'s layout-shift sources make it clear, the growing element or unsized media that caused it. Measured while the loading-state check holds the page\'s data for a second and releases it.',
     fix: 'Reserve the space before the content arrives: a skeleton the size of the content, width and height (or aspect-ratio) on images, video and embeds, min-height on areas filled by data, and no banners inserted above existing content.',
   },
   'empty-state': {
@@ -362,6 +362,18 @@ export const RULES = {
     category: 'polish',
     summary: 'The app uses the browser\'s own alert(), confirm() or prompt() box: a grey system dialog that blocks the page, ignores the app\'s design and can\'t be styled or translated. Found when one opens while a page is checked, and in source code (`window.confirm(…)`, `alert(…)`), which also catches the ones behind a click. The browser\'s "Leave site?" prompt from `beforeunload` is not flagged.',
     fix: 'Use the app\'s own UI: a toast or snackbar for notices ("Saved"), an inline message next to the field for validation errors, and a modal dialog component for confirmations ("Delete this project?") and for asking for a value (the <dialog> element, Radix / shadcn AlertDialog, Headless UI Dialog, Angular Material MatDialog, Vuetify v-dialog…). If one is really intended, add `// renderlint-ignore native-dialog` on the line above.',
+  },
+  'browser-issue': {
+    severity: 'warn',
+    category: 'runtime',
+    summary: 'A problem Chrome itself reports in DevTools > Issues (Lighthouse\'s `inspector-issues`): a page in quirks mode, a deprecated API the page\'s own scripts use, a heavy ad, mixed content (an auto-upgraded image or a form submitting to HTTP), bounce tracking. Collected from the CDP Audits domain during the load. Which deprecations are reported is kept to the ones the bundled headless shell and a full Chrome agree on (checked on the Chrome 156 headless shell and full Chrome 159); the deterministic form checks run in-page as `form-markup` instead, so they agree in every browser. Only deprecations with an own-origin source location are reported. Mixed content Chrome blocks outright (a script, stylesheet or iframe over HTTP) is reported as broken-resource instead; this rule reports what Chrome lets through: auto-upgraded media and insecure form actions.',
+    fix: 'Fix what the finding names: start the page with <!doctype html>, replace the deprecated API (fetch for a synchronous XHR, requestAnimationFrame for the webkit-prefixed alias), load resources over HTTPS.',
+  },
+  'form-markup': {
+    severity: 'warn',
+    category: 'forms',
+    summary: 'Form markup Chrome\'s autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id in the same form — fields without a form count as one shared group, so the same form repeated per tab, dialog or breakpoint is not flagged — and an empty autocomplete attribute. A `<label for>` or `aria-labelledby` pointing at no element — whether it matches a field\'s name or nothing — is aria-reference\'s; inputs with neither id nor name are not reported (Chrome\'s check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields).',
+    fix: 'Give each field a unique id and point each <label for> at its own field; give autocomplete a real token ("email", "organization", "given-name"…) or remove the attribute.',
   },
   'page-error': {
     severity: 'error',

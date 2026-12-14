@@ -60,12 +60,14 @@ Every rule can be set to `"error"`, `"warn"` or `"off"` in `renderlint.config.js
 | [`double-submit`](#double-submit) | warn | Clicking a submit or save button twice while its request is pending sends it twice: duplicate orders, payments or messages. Checked by `--ux` on actions that change data (POST, PUT, PATCH, DELETE; renderlint answers them itself, nothing reaches the server). |
 | [`dead-control`](#dead-control) | warn | A button that does nothing a user can see when clicked: no request, no change on screen, no navigation, dialog or download. Checked by `--ux`. |
 | [`slow-render`](#slow-render) | warn | The page's main content appears more than 4s after navigation (Largest Contentful Paint, measured by `--ux` on a reload from the local server with a warm cache; Core Web Vitals rates over 4s as poor). The finding names and boxes the LCP element. |
-| [`layout-shift`](#layout-shift) | warn | Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. Measured while the loading-state check holds the page's data for a second and releases it. |
+| [`layout-shift`](#layout-shift) | warn | Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. The finding names the most-shifted element and, when the browser's layout-shift sources make it clear, the growing element or unsized media that caused it. Measured while the loading-state check holds the page's data for a second and releases it. |
 | [`empty-state`](#empty-state) | warn | With no data yet (a new account, a filter that matches nothing), a list, table or chart is just empty, keeps loading, or the page breaks: nothing says there is nothing yet. `--ux` reloads the page with every list of records in its JSON responses emptied (`{ "items": [], "total": 0 }`: arrays of objects with an id, but not the user’s roles, flags, settings, menus or lookup lists; renderlint answers, nothing changes on the server) and looks for a message where the content was. A section hidden entirely, title and all, is left alone. |
 | [`dialog-focus`](#dialog-focus) | warn | A dialog opened by a click doesn't handle focus as users expect (WAI-ARIA dialog pattern, WCAG 2.4.3): focus stays on the page behind it, Escape doesn't close it, or when it closes focus drops to the top of the page instead of returning to the control that opened it. Checked by `--ux` on the modal dialogs its clicks open (`&lt;dialog>` with `showModal()`, `aria-modal`, `alertdialog`, or a dialog over a full-screen overlay). |
 | [`back-navigation`](#back-navigation) | warn | After an in-app link (a client-side route change), the browser's Back button doesn't bring the previous page back: the route change replaced the history entry, so Back skips the page, or the address changes back while the page keeps showing the new one (the app ignores popstate). Checked by `--ux` on in-app links that change the route. |
 | [`popup-obscured`](#popup-obscured) | error | An open dropdown, menu, listbox, popover or tooltip can't be seen: it opens partly off the screen (tooltips), is cut off by a container's `overflow: hidden` / `auto` (a card, a table wrapper), or is drawn underneath a later element because of z-index and stacking order. renderlint opens the menu triggers on each page (`aria-haspopup`, comboboxes, Bootstrap dropdowns, `&lt;details>`) to check, and checks menus already open in `states` and Playwright tests. |
 | [`native-dialog`](#native-dialog) | error | The app uses the browser's own alert(), confirm() or prompt() box: a grey system dialog that blocks the page, ignores the app's design and can't be styled or translated. Found when one opens while a page is checked, and in source code (`window.confirm(…)`, `alert(…)`), which also catches the ones behind a click. The browser's "Leave site?" prompt from `beforeunload` is not flagged. |
+| [`browser-issue`](#browser-issue) | warn | A problem Chrome itself reports in DevTools > Issues (Lighthouse's `inspector-issues`): a page in quirks mode, a deprecated API the page's own scripts use, a heavy ad, mixed content (an auto-upgraded image or a form submitting to HTTP), bounce tracking. Collected from the CDP Audits domain during the load. Which deprecations are reported is kept to the ones the bundled headless shell and a full Chrome agree on (checked on the Chrome 156 headless shell and full Chrome 159); the deterministic form checks run in-page as `form-markup` instead, so they agree in every browser. Only deprecations with an own-origin source location are reported. Mixed content Chrome blocks outright (a script, stylesheet or iframe over HTTP) is reported as broken-resource instead; this rule reports what Chrome lets through: auto-upgraded media and insecure form actions. |
+| [`form-markup`](#form-markup) | warn | Form markup Chrome's autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id in the same form — fields without a form count as one shared group, so the same form repeated per tab, dialog or breakpoint is not flagged — and an empty autocomplete attribute. A `&lt;label for>` or `aria-labelledby` pointing at no element — whether it matches a field's name or nothing — is aria-reference's; inputs with neither id nor name are not reported (Chrome's check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields). |
 | [`page-error`](#page-error) | error | The page could not be loaded or analyzed: navigation failed, timed out, or returned an HTTP error (4xx/5xx). |
 | [`auth-required`](#auth-required) | error | A page renderlint was asked to check sent it to a login page or identity provider instead, so the page itself was never checked. A warning for pages found by crawling, and for a home page that is the sign-in page (which is then checked itself). Any other page the app didn't show is `page-not-shown`. |
 | [`page-not-shown`](#page-not-shown) | warn | Signed in, the app did not show a page renderlint was asked to check or found (in a link or the app's routes), so it was not checked: a guard redirected elsewhere, the server answered HTTP 401/403, or "Access denied" / "Page not found" was rendered in its place. With several roles, a page one role sees and another does not. An error for a page you listed that no role could see, and for a page in a role's own `pages`. Not flagged: the home page forwarding, a section's default child, trailing slashes, locale prefixes, and a redirect every role takes the same way. |
@@ -484,6 +486,14 @@ Controls placed side by side (an input and its button, a select next to a text f
 
 **How to fix:** Give controls in a row the same height (e.g. `h-10` on both), or let the row stretch them: `display: flex; align-items: stretch`.
 
+### form-markup
+
+**Default:** warn
+
+Form markup Chrome's autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id in the same form — fields without a form count as one shared group, so the same form repeated per tab, dialog or breakpoint is not flagged — and an empty autocomplete attribute. A `<label for>` or `aria-labelledby` pointing at no element — whether it matches a field's name or nothing — is aria-reference's; inputs with neither id nor name are not reported (Chrome's check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields).
+
+**How to fix:** Give each field a unique id and point each <label for> at its own field; give autocomplete a real token ("email", "organization", "given-name"…) or remove the attribute.
+
 ## Ux
 
 ### loading-state
@@ -546,7 +556,7 @@ The page's main content appears more than 4s after navigation (Largest Contentfu
 
 **Default:** warn
 
-Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. Measured while the loading-state check holds the page's data for a second and releases it.
+Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. The finding names the most-shifted element and, when the browser's layout-shift sources make it clear, the growing element or unsized media that caused it. Measured while the loading-state check holds the page's data for a second and releases it.
 
 **How to fix:** Reserve the space before the content arrives: a skeleton the size of the content, width and height (or aspect-ratio) on images, video and embeds, min-height on areas filled by data, and no banners inserted above existing content.
 
@@ -575,6 +585,14 @@ After an in-app link (a client-side route change), the browser's Back button doe
 **How to fix:** Navigate with the router's own links and push navigation (`<Link>`, `router.push`, `navigate(path)`); keep `replace` for redirects. If you change the URL with `history.pushState` yourself, render the matching view on `popstate`.
 
 ## Runtime
+
+### browser-issue
+
+**Default:** warn
+
+A problem Chrome itself reports in DevTools > Issues (Lighthouse's `inspector-issues`): a page in quirks mode, a deprecated API the page's own scripts use, a heavy ad, mixed content (an auto-upgraded image or a form submitting to HTTP), bounce tracking. Collected from the CDP Audits domain during the load. Which deprecations are reported is kept to the ones the bundled headless shell and a full Chrome agree on (checked on the Chrome 156 headless shell and full Chrome 159); the deterministic form checks run in-page as `form-markup` instead, so they agree in every browser. Only deprecations with an own-origin source location are reported. Mixed content Chrome blocks outright (a script, stylesheet or iframe over HTTP) is reported as broken-resource instead; this rule reports what Chrome lets through: auto-upgraded media and insecure form actions.
+
+**How to fix:** Fix what the finding names: start the page with <!doctype html>, replace the deprecated API (fetch for a synchronous XHR, requestAnimationFrame for the webkit-prefixed alias), load resources over HTTPS.
 
 ### page-error
 
