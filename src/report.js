@@ -249,8 +249,8 @@ function shotDataUri(file) {
 }
 
 const HTML_CSS = `
-:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#17202a;--muted:#5c6875;--line:#d8dde4;--chip:#eef1f5;--code:#f0f2f5;--err:#b3261e;--errbg:#fdeceb;--warnbg:#fff6e0;--accent:#0b57d0}
-@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--fg:#e3e7ec;--muted:#9aa5b1;--line:#333a44;--chip:#2a3038;--code:#262c34;--err:#f2b8b5;--errbg:#3a2120;--warnbg:#33290f;--accent:#a8c7fa}}
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--fg:#17202a;--muted:#5c6875;--line:#d8dde4;--chip:#eef1f5;--code:#f0f2f5;--err:#b3261e;--errbg:#fdeceb;--warnbg:#fff6e0;--accent:#0b57d0;--ok:#137333}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--fg:#e3e7ec;--muted:#9aa5b1;--line:#333a44;--chip:#2a3038;--code:#262c34;--err:#f2b8b5;--errbg:#3a2120;--warnbg:#33290f;--accent:#a8c7fa;--ok:#81c995}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{max-width:1000px;margin:0 auto;padding:28px 20px 0}
@@ -264,6 +264,15 @@ section{background:var(--card);border:1px solid var(--line);border-radius:12px;p
 #summary b{font-size:1.2rem;display:block}
 #summary .err b{color:var(--err)}
 #summary p{margin:12px 0 0;color:var(--muted)}
+/* The verdict: whether the run passed (the exit code), before the counts. */
+#summary .verdict{margin:0 0 12px;font-size:1.05rem;font-weight:600;color:var(--fg)}
+#summary .verdict.pass{color:var(--ok)}
+#summary .verdict.fail{color:var(--err)}
+#summary .gate{margin:0 0 12px;font-weight:600;color:var(--err)}
+#summary .budget{margin:2px 0 0}
+#summary .budget.fail{color:var(--err)}
+#summary .budget.warn-b{color:var(--fg)}
+#summary .note{margin:6px 0 0}
 #filters .row{display:flex;flex-wrap:wrap;gap:14px;align-items:end}
 #filters label{display:block;color:var(--muted)}
 /* Native select arrows hug the border regardless of padding (dropdown-arrow): use our own chevron. */
@@ -272,10 +281,23 @@ section{background:var(--card);border:1px solid var(--line);border-radius:12px;p
 #filters button{margin-top:4px;padding:9px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
 #count{margin:0;color:var(--muted)}
 table{border-collapse:collapse}
-/* The summary table is wider than a phone: its wrapper scrolls sideways
-   instead of pushing the page past the viewport. */
-.tablewrap{overflow-x:auto;margin-top:12px}
+/* The summary table must never scroll sideways on a phone (accidental-scrollbar),
+   with any fallback font: cells wrap anywhere, and on narrow screens each row
+   stacks — the rule id, then "errors: n · warnings: n", then what it catches. */
+.tablewrap{margin-top:12px}
 th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:last-child,th:last-child{padding-right:0}
+td{overflow-wrap:anywhere}
+@media (max-width:600px){
+.tablewrap thead{display:none}
+.tablewrap tr{display:block;padding:8px 0}
+.tablewrap td{display:block;border:0;padding:0}
+.tablewrap td:first-child{padding-bottom:2px}
+.tablewrap td:nth-child(2),.tablewrap td:nth-child(3){display:inline}
+.tablewrap td:nth-child(2)::before{content:"errors: ";color:var(--muted)}
+.tablewrap td:nth-child(3)::before{content:" · warnings: ";color:var(--muted)}
+.tablewrap td:last-child{padding-top:2px}
+}
 th{color:var(--muted);font-weight:600}
 caption{text-align:left;color:var(--muted);padding-bottom:6px}
 ul#list{list-style:none;margin:0;padding:0;display:grid;gap:14px}
@@ -408,6 +430,22 @@ export function formatHtml(result, { embedScreenshots = false, cwd = process.cwd
   if (b && b.known) summaryBits.push(`${b.known} known finding(s) in ${b.file} not shown`);
   if (stats.suppressed) summaryBits.push(`${stats.suppressed} element(s) marked data-renderlint-ignore`);
 
+  // Pass/fail verdict, mirroring the exit code (result.ok). The reasons say why
+  // a run failed beyond the raw counts: the coverage gate, the assertion
+  // budgets (#38's result.assertions, handled when present), or the findings.
+  const gate = (result.coverage && result.coverage.gate) || [];
+  const assertions = result.assertions || [];
+  const failedBudgets = assertions.filter((a) => !a.passed);
+  const failReasons = [];
+  if (stats.errors) failReasons.push(`${stats.errors} error(s)`);
+  if (config.failOn === 'warn' && stats.warnings) failReasons.push(`${stats.warnings} warning(s) (failOn: warn)`);
+  if (failedBudgets.length) failReasons.push(`${failedBudgets.length} assertion budget(s) exceeded`);
+  if (gate.length) failReasons.push('coverage gate failed');
+  const budgetLines = assertions.length
+    ? `<p class="note">Assertion budgets (${esc(config.assert && config.assert.preset || '')}): ${assertions.filter((a) => a.passed).length} of ${assertions.length} passed</p>\n` +
+      failedBudgets.map((a) => `<p class="budget ${a.level === 'error' ? 'fail' : 'warn-b'}">${a.level === 'error' ? '✖' : '⚠'} ${esc(a.message)}</p>`).join('\n')
+    : '';
+
   const itemHtml = (f, idx) => {
     const srcLines = f.parts.map((part) => {
       // Quoted element text is data: never interpreted as markup or linted.
@@ -464,6 +502,10 @@ ${f.markers.length ? `<p class="f-shot">${f.markers.map((m) => { const s = shotR
 <main>
 <section id="summary" aria-labelledby="summary-h">
 <h2 id="summary-h">Summary</h2>
+<p class="verdict ${result.ok ? 'pass' : 'fail'}">${result.ok ? '✔ Passed' : '✖ Failed'}${result.ok ? '' : failReasons.length ? ' — ' + esc(failReasons.join(' · ')) : ''}</p>
+${gate.map((g) => `<p class="gate">✖ Coverage gate failed: ${esc(g)}</p>`).join('\n')}
+${budgetLines}
+${b && b.known ? `<p class="note">${b.known} known finding(s) in ${esc(b.file)} not shown (run with --no-baseline to show them)${b.fixed ? `; ${b.fixed} of the baselined ones are fixed` : ''}.</p>` : ''}
 <ul>
 <li><b>${pages.length}</b> page(s) checked</li>
 <li class="err"><b>${stats.errors}</b> error(s)</li>

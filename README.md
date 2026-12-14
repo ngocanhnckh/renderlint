@@ -106,7 +106,7 @@ npx renderlint --ux                             # also click through every page:
 npx renderlint explain contrast                 # what a rule means and how to fix it
 ```
 
-The output is plain text that agents can read; `--json`, `--format md`, `--format github` (PR annotations) and `--format html` are also available. Every run writes `.renderlint/report.json`, `.renderlint/report.md`, `.renderlint/report.html` and annotated screenshots to `.renderlint/screens/`.
+The output is plain text that agents can read; `--json`, `--format md`, `--format github` (PR annotations) and `--format html` (with `--embed-screenshots` to inline the screenshots as data: URIs, one fully self-contained file) are also available. Every run writes `.renderlint/report.json`, `.renderlint/report.md`, `.renderlint/report.html` and annotated screenshots to `.renderlint/screens/`.
 
 It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt, Svelte/SvelteKit, Astro, Angular, Solid, Qwik, Remix, WordPress, plain HTML.
 

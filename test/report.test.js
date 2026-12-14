@@ -118,3 +118,67 @@ test('formatHtml embeds each screenshot once; findings link to it', async () => 
   assert.ok(/<figure id="shot-1">/.test(html), 'screenshots are figure anchors');
   assert.ok(html.includes('href="#shot-1"'), 'findings link to the figure');
 });
+
+test('the summary states whether the run passed (result.ok), and why not', () => {
+  const minimal = {
+    ok: true, issues: [], pages: [{ path: '/' }],
+    config: { viewports: [375], outputDir: out, failOn: 'error' },
+    stats: { errors: 0, warnings: 0, ms: 900, schemes: ['light'] },
+  };
+  const html = (over) => formatHtml({ ...minimal, ...over }, { cwd: out });
+  // A passing run says so, a failing one says so and gives the reason(s).
+  assert.ok(html().includes('<p class="verdict pass">✔ Passed</p>'), 'pass verdict');
+  assert.ok(html({ ok: false, stats: { ...minimal.stats, errors: 2 } }).includes('<p class="verdict fail">✖ Failed — 2 error(s)</p>'), 'fail on errors');
+  assert.ok(html({ ok: false, config: { ...minimal.config, failOn: 'warn' }, stats: { ...minimal.stats, warnings: 3 } }).includes('✖ Failed — 3 warning(s) (failOn: warn)'), 'failOn warn');
+  const gate = html({ ok: false, coverage: { gate: ['route coverage 40% is below the minimum of 80%'] } });
+  assert.ok(gate.includes('✖ Failed — coverage gate failed'), 'verdict names the coverage gate');
+  assert.ok(gate.includes('✖ Coverage gate failed: route coverage 40% is below the minimum of 80%'), 'gate message shown');
+  // Assertion budgets (#38's result.assertions): shown when present, pass or fail.
+  const budgets = html({
+    ok: false,
+    config: { ...minimal.config, assert: { preset: 'renderlint:recommended', assertions: { '*': ['error', { maxCount: 0 }] } } },
+    assertions: [
+      { pattern: '*', level: 'error', maxCount: 0, count: 2, passed: false, message: 'assert "*" (error): all rules: 2 found, budget 0' },
+      { pattern: 'contrast', level: 'warn', maxCount: 5, count: 3, passed: true, message: 'assert "contrast" (warn): contrast: 3 found, budget 5 — ok' },
+    ],
+  });
+  assert.ok(budgets.includes('✖ Failed — 1 assertion budget(s) exceeded'), 'verdict names the budgets');
+  assert.ok(budgets.includes('Assertion budgets (renderlint:recommended): 1 of 2 passed'), 'budget tally');
+  assert.ok(budgets.includes('✖ assert &quot;*&quot; (error): all rules: 2 found, budget 0'), 'failed budget line, escaped');
+  assert.ok(!budgets.includes('budget 5 — ok<'), 'passed budgets are not listed one by one');
+  // The baseline note appears in the summary when findings are known, and stays out otherwise.
+  const bl = html({ stats: { ...minimal.stats, baseline: { file: 'renderlint-baseline.json', known: 5, fixed: 2 } } });
+  assert.ok(bl.includes('5 known finding(s) in renderlint-baseline.json not shown'), 'baseline note');
+  assert.ok(bl.includes('2 of the baselined ones are fixed'), 'fixed baselined count');
+  assert.ok(!html().includes('known finding(s)'), 'no baseline note without a baseline');
+});
+
+test('the report fits a phone width with wide fallback fonts and long rule ids (no scrollbar)', async () => {
+  // The maintainer's machine (different fallback fonts) hit a 19px scrollbar on
+  // the summary table at 375px. Force a wide font and long rule ids, then the
+  // page and the table wrapper must not overflow at all.
+  const res = await run(fixture, { screenshots: false });
+  res.issues.push(
+    { rule: 'unreachable-content', severity: 'error', message: 'x', pages: ['/a'], viewports: [375], schemes: ['light'], markers: [], count: 1 },
+    { rule: 'missing-viewport-meta', severity: 'error', message: 'x', pages: ['/a'], viewports: [375], schemes: ['light'], markers: [], count: 1 },
+    { rule: 'control-height-mismatch', severity: 'warn', message: 'x', pages: ['/a'], viewports: [375], schemes: ['light'], markers: [], count: 1 },
+  );
+  const { writeFileSync } = await import('node:fs');
+  const file = join(out, 'wide-report.html');
+  writeFileSync(file, formatHtml(res, { cwd: out }));
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const page = await ctx.newPage();
+  try {
+    await page.goto('file://' + file);
+    await page.addStyleTag({ content: '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: .02em }' });
+    const m = await page.evaluate(() => {
+      const w = document.querySelector('.tablewrap');
+      return { page: document.documentElement.scrollWidth, wrapClient: w.clientWidth, wrapScroll: w.scrollWidth, table: w.querySelector('table').getBoundingClientRect().width };
+    });
+    assert.equal(m.page, 375, 'the page itself does not scroll sideways');
+    assert.equal(m.wrapScroll, m.wrapClient, `table wrapper must not overflow: ${JSON.stringify(m)}`);
+    assert.ok(m.table <= m.wrapClient, `table ${m.table} fits wrapper ${m.wrapClient}`);
+    // The narrow layout stacks: header hidden, every row a block under its rule.
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.tablewrap thead')).display), 'none', 'table stacks under 600px');
+  } finally { await ctx.close(); }
+});
