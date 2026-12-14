@@ -124,7 +124,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 
 ## What it catches
 
-67 rules, tuned so that a finding is almost always a real defect.
+68 rules, tuned so that a finding is almost always a real defect.
 
 | What you see | renderlint rule |
 |---|---|
@@ -145,7 +145,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 | Images that shift layout while loading, look blurry when enlarged, are broken or stretched, giant unsized SVG icons | `unsized-image`, `image-resolution`, `broken-image`, `image-distortion`, `oversized-icon` |
 | `alert("Saved!")`, `confirm("Delete?")` instead of the app's own toast or modal | `native-dialog` |
 | A card that stays blank while its data loads, then pops in; content that jumps when it arrives | `loading-state`, `layout-shift` |
-| With `--ux`: a click with no response for a second, a failed save nobody is told about, a double submit, a dead button, a freeze, an empty list with no message, a modal that ignores Escape, a Back button that doesn't go back | `action-feedback`, `error-feedback`, `double-submit`, `dead-control`, `ui-freeze`, `slow-render`, `empty-state`, `dialog-focus`, `back-navigation` |
+| With `--ux`: a click with no response for a second, a failed save nobody is told about, a double submit, a dead button, a freeze, an empty list with no message, a modal that ignores Escape, a Back button that doesn't go back or (a page sent with `Cache-Control: no-store` that also changes a cookie on every view) reloads it instead of restoring it | `action-feedback`, `error-feedback`, `double-submit`, `dead-control`, `ui-freeze`, `slow-render`, `empty-state`, `dialog-focus`, `back-navigation`, `bfcache` |
 | Scroll-reveal sections that never appear on phones | `invisible-content` |
 | No focus ring, focus hidden under a sticky header, icon buttons with no label, tiny tap targets and text, hover-only tooltips | `focus-indicator`, `focus-obscured`, `unlabeled-control`, `tap-target`, `font-size-min`, `tooltip-keyboard` |
 | `aria-labelledby` pointing at a missing id; an `aria-label` that doesn't contain the visible text; no `<html lang>` | `aria-reference`, `label-in-name`, `html-lang` |
@@ -217,6 +217,7 @@ On a fast dev machine the API answers in 50ms, so a page with no loading state l
 | With every list in its API responses emptied (a new account), a list is just blank, spins forever, or the page crashes | `empty-state` | |
 | A dialog leaves focus behind it, ignores Escape, or drops focus when it closes | `dialog-focus` | [WAI-ARIA dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) |
 | After an in-app link, Back skips the page or changes the address but not the page | `back-navigation` | |
+| Back reloads the page instead of restoring it: the page is sent with `Cache-Control: no-store` and changes a cookie on every view | `bfcache` | [Chrome back/forward cache](https://web.dev/articles/bfcache) |
 
 Requests that change data (POST, PUT, PATCH, DELETE) are answered by renderlint with `200 {}` and never reach your server. Logout links and "Sign out" buttons are skipped.
 
