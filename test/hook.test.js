@@ -80,6 +80,15 @@ test('hook: failOn warn with warnings and 0 errors keeps the fix-the-warnings me
   assert.doesNotMatch(r.stderr, /assertion budgets failed/);
 });
 
+test('hook: a run failing with no errors, warnings or budgets (coverage gate) keeps the general message', async (t) => {
+  const dir = project();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const r = await runHook(dir, { ok: false, stats: { errors: 0, warnings: 0 }, issues: [], assertions: [] });
+  assert.equal(r.status, 2);
+  assert.doesNotMatch(r.stderr, /failOn is "warn"/);
+  assert.doesNotMatch(r.stderr, /assertion budgets failed/);
+});
+
 test('hook: one failed budget is worded as "assert <pattern> failed"', async (t) => {
   const dir = project();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
