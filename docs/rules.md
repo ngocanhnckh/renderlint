@@ -22,7 +22,7 @@ Every rule can be set to `"error"`, `"warn"` or `"off"` in `renderlint.config.js
 | [`emoji`](#emoji) | error | Emoji used as icons or decoration in the interface. |
 | [`placeholder-text`](#placeholder-text) | error | Leaked placeholders or broken data: [object Object], undefined, NaN, Invalid Date, {{template}}, lorem ipsum, TODO. On WordPress sites also the sample content ("Hello world!", "Just another WordPress site") and Elementor's default widget texts ("Add Your Heading Text Here"). |
 | [`broken-image`](#broken-image) | error | An image failed to load or has no src. |
-| [`unsized-image`](#unsized-image) | warn | A visible image, video poster or iframe has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads. |
+| [`unsized-image`](#unsized-image) | warn | A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads. |
 | [`image-resolution`](#image-resolution) | warn | A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run's pixel density, 1x by default). |
 | [`image-distortion`](#image-distortion) | error | An image is rendered at a different aspect ratio than its natural one (stretched or squashed). |
 | [`oversized-icon`](#oversized-icon) | error | An icon-sized SVG (viewBox ≤ 48) renders huge because it has no width/height, so it stretches to fill its container. |
@@ -296,7 +296,7 @@ An image failed to load or has no src.
 
 **Default:** warn
 
-A visible image, video poster or iframe has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.
+A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.
 
 **How to fix:** Set width and height attributes, CSS aspect-ratio, or a fixed-height container before the resource loads.
 

@@ -145,7 +145,7 @@ test('default concurrency: half the cores (3 to 4), fewer when free memory is sh
   assert.equal(defaultConcurrency({ cores: 2, free: 0, os: 'linux' }), 3);
 });
 
-test('unsized-image layout probe leaves no style attribute behind (B1)', async () => {
+test('unsized-image layout probe leaves no style attribute behind', async () => {
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
@@ -167,7 +167,7 @@ test('unsized-image layout probe leaves no style attribute behind (B1)', async (
   } finally { await browser.close(); }
 });
 
-test('image-sizing-pseudo fires unsized-image on the video poster specifically (N3)', async () => {
+test('image-sizing-pseudo fires unsized-image on the video poster specifically', async () => {
   const browser = await launchBrowser();
   try {
     const res = await check({
@@ -180,13 +180,36 @@ test('image-sizing-pseudo fires unsized-image on the video poster specifically (
   } finally { await browser.close(); }
 });
 
+test('probe-leniency fixture reports exactly its documented unsized media', async () => {
+  // images-sized-leniency.html documents the patterns the contain-intrinsic-size probe
+  // honestly reads as height-follows-media (lone height attributes, viewport-conditional
+  // sizing, load-time SVG): accepted trade-offs, too risky for fixtures/clean.
+  // Pin the exact set so a probe regression can't silently add one.
+  const browser = await launchBrowser();
+  try {
+    const res = await check({
+      targets: [join(here, 'fixtures/images-sized-leniency.html')], browser, scan: false, configFile: false, cwd: join(here, '.tmp'),
+      config: { crawl: false, screenshots: false, outputDir: join(here, '.tmp'), sweep: false, viewports: [375] },
+    });
+    const ids = Array.from(new Set(res.issues.filter((i) => i.rule === 'unsized-image').map((i) => (i.selector.match(/#([\w-]+)/) || [])[1]))).sort();
+    assert.deepEqual(ids, ['fp_layer', 'heightattronly', 'logoattrh', 'svgunsized', 'tailwind', 'videoposter']);
+  } finally { await browser.close(); }
+});
+
 test('unsized-image stays fast on deep trees (300 images at depth 20)', async () => {
   const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
-    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC';
-    const imgs = Array.from({ length: 300 }, () => '<div>'.repeat(20) + '<img src="' + png + '" style="width:100%" alt="x">' + '</div>'.repeat(20)).join('');
-    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width">' + imgs);
+    // A blob: URL, not a data: URL: unsized-image skips data: sources (they load with
+    // the page), and this test measures the probe path it would take on real files.
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC';
+    await page.setContent('<!doctype html><meta name="viewport" content="width=device-width">');
+    await page.evaluate(async (b) => {
+      const bin = atob(b), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+      document.body.innerHTML = Array.from({ length: 300 }, () => '<div>'.repeat(20) + '<img src="' + url + '" style="width:100%" alt="x">' + '</div>'.repeat(20)).join('');
+    }, b64);
     await page.evaluate(() => Promise.all(Array.from(document.images).map((i) => i.complete ? 1 : new Promise((r) => { i.onload = i.onerror = r; }))));
     await page.addScriptTag({ content: analyzerSource() });
     const out = await page.evaluate(() => {

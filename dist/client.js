@@ -1821,20 +1821,18 @@ RL.rule({
   run(ctx) {
     for (const el of ctx.elements) {
       const tag = el.tagName;
-      if (!(tag === 'IMG' || (tag === 'VIDEO' && el.getAttribute('poster')) || tag === 'IFRAME')) continue;
+      if (!(tag === 'IMG' || (tag === 'VIDEO' && el.getAttribute('poster')))) continue;
       if (!RL.isVisible(el) || RL.isIgnored(el, 'unsized-image')) continue;
+      // Inline data: sources load with the page (nothing arrives later, so
+      // nothing can shift): Gatsby's aria-hidden sizer SVG, inline icons.
+      if (tag === 'IMG' && /^data:/i.test(el.getAttribute('src') || '')) continue;
+      if (tag === 'VIDEO' && /^data:/i.test(el.getAttribute('poster') || '')) continue;
+      // Decorative images marked for assistive tech only (Gatsby's image
+      // sizer is one): not shown to anyone, so a shift does not matter.
+      if (tag === 'IMG' && (el.getAttribute('aria-hidden') === 'true' || el.getAttribute('role') === 'presentation') && el.getAttribute('alt') === '') continue;
       const size = imageContentSize(el);
       if (Math.max(size.w, size.h) < 48) continue;
       if (tag === 'IMG' && el.complete && !el.naturalWidth) continue; // broken: reported by broken-image
-      if (tag === 'IFRAME') {
-        // <iframe> has no intrinsic size (always the 300x150 default); it is
-        // unsized only when neither attribute nor CSS gives it a box.
-        if (el.getAttribute('height') || RL.cs(el).height !== 'auto') continue;
-        const ar = RL.cs(el).aspectRatio;
-        if (ar && ar !== 'auto') continue;
-        ctx.report({ rule: 'unsized-image', el, message: '<iframe> has no height, so it gets the 150px default and can shift the layout when embedded content resizes it.' });
-        continue;
-      }
       const s = RL.cs(el);
       if (s.position === 'fixed' || s.position === 'absolute') continue; // out of flow: loads push nothing
       const ar = s.aspectRatio;
@@ -1884,6 +1882,17 @@ function isLqipPlaceholder(el) {
   return false;
 }
 
+// A lazy-loading script's own src: the real image lives in data-src, data-srcset,
+// data-original or a data-lazy-* attribute and replaces src on scroll, so the
+// current file (often a tiny spacer) says nothing about the final resolution.
+function hasLazySrcAttribute(el) {
+  if (el.getAttribute('data-src') || el.getAttribute('data-srcset') || el.getAttribute('data-original')) return true;
+  return el.getAttributeNames().some((n) => /^data-lazy/i.test(n));
+}
+
+// Classic 1x1 spacer/tracking-pixel file names.
+const SPACER_SRC = /(^|[\/._-])(spacer|blank|clear|transparent|tracking|dot|1x1)([\/._-]|$)/i;
+
 RL.rule({
   id: 'image-resolution',
   run(ctx) {
@@ -1893,6 +1902,11 @@ RL.rule({
     for (const el of ctx.elements) {
       if (el.tagName !== 'IMG' || !RL.isVisible(el) || !el.naturalWidth || !el.naturalHeight) continue;
       if (RL.isIgnored(el, 'image-resolution') || isSvgImage(el)) continue;
+      // A tracking pixel or 1px-stretch spacer (natural size <= 2px on an axis,
+      // or a classic spacer file name) is scaled on purpose: nothing to resolve.
+      const src = el.currentSrc || el.getAttribute('src') || '';
+      if (el.naturalWidth <= 2 || el.naturalHeight <= 2 || SPACER_SRC.test(src)) continue;
+      if (hasLazySrcAttribute(el)) continue;
       const s = RL.cs(el);
       if (/pixelated|crisp-edges/.test(s.imageRendering)) continue;
       const fit = s.objectFit;

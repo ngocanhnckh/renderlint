@@ -13,7 +13,7 @@
 <img id="tailwind" class="w-full sm:h-40 sm:object-cover" src="clean/team-1600x1200.png" alt="s">
 <!-- lone height attribute (see logoattrh) -->
 <img id="heightattronly" height="200" src="clean/hero-2400x1600.png" alt="u" style="width:100%;height:auto">
-<!-- LQIP data: placeholder swapped by a lazy loader: the probe honestly sees it as unsized, so it is not asserted clean -->
+<!-- LQIP data: placeholder swapped by a lazy loader: skipped outright (a data: source loads with the page), so it never reaches the probe -->
 <img id="lqipabs" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAPCAIAAABr+ngCAAAAF0lEQVR4nGPIy2siGzGMah7VPKqZypoBFZKaOLg3DiwAAAAASUVORK5CYII=" alt="" style="width:100%" class="lazyload" data-src="clean/team-1600x1200.png">
 <!-- @layer sizing loses to the UNLAYERED img{max-width:100%;height:auto} reset (unlayered declarations beat
      layered ones in the cascade), so this is genuinely unsized: the engine, not renderlint, says so. -->

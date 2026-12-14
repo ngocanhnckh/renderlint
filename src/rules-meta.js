@@ -102,7 +102,7 @@ export const RULES = {
   'unsized-image': {
     severity: 'warn',
     category: 'content',
-    summary: 'A visible image, video poster or iframe has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.',
+    summary: 'A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.',
     fix: 'Set width and height attributes, CSS aspect-ratio, or a fixed-height container before the resource loads.',
   },
   'image-resolution': {
