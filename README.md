@@ -124,7 +124,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 
 ## What it catches
 
-63 rules, tuned so that a finding is almost always a real defect.
+67 rules, tuned so that a finding is almost always a real defect.
 
 | What you see | renderlint rule |
 |---|---|
@@ -142,7 +142,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 | A dropdown arrow on the border, a checkbox floating above its label, an icon over the placeholder, a squashed input, mismatched heights | `dropdown-arrow`, `checkbox-layout`, `input-icon-overlap`, `squashed-control`, `control-height-mismatch`, `icon-misaligned` |
 | 🚀✨✅ emoji instead of a proper icon set | `emoji` (rendered DOM and source files) |
 | `undefined`, `NaN`, `[object Object]`, `Invalid Date`, lorem ipsum | `placeholder-text` |
-| Broken or stretched images, giant unsized SVG icons | `broken-image`, `image-distortion`, `oversized-icon` |
+| Images that shift layout while loading, look blurry when enlarged, are broken or stretched, giant unsized SVG icons | `unsized-image`, `image-resolution`, `broken-image`, `image-distortion`, `oversized-icon` |
 | `alert("Saved!")`, `confirm("Delete?")` instead of the app's own toast or modal | `native-dialog` |
 | A card that stays blank while its data loads, then pops in; content that jumps when it arrives | `loading-state`, `layout-shift` |
 | With `--ux`: a click with no response for a second, a failed save nobody is told about, a double submit, a dead button, a freeze, an empty list with no message, a modal that ignores Escape, a Back button that doesn't go back or (a page sent with `Cache-Control: no-store` that also changes a cookie on every view) reloads it instead of restoring it | `action-feedback`, `error-feedback`, `double-submit`, `dead-control`, `ui-freeze`, `slow-render`, `empty-state`, `dialog-focus`, `back-navigation`, `bfcache` |
@@ -152,6 +152,7 @@ It works with any framework that renders in a browser: React, Next.js, Vue, Nuxt
 | Pinch-zoom turned off, form fields iPhones zoom into (text under 16px), a header under the iPhone notch or a tab bar under the home indicator | `zoom-disabled`, `input-zoom`, `safe-area` (renderlint emulates an iPhone's notch and home indicator) |
 | No viewport meta, a pointless 3px scrollbar, `href="#"` links | `missing-viewport-meta`, `accidental-scrollbar`, `dead-link` |
 | Hydration errors, crashes, 404s, pages that only showed the login form or "Access denied" | `page-error`, `console-error`, `broken-resource`, `auth-required`, `page-not-shown` |
+| What Chrome itself reports in DevTools > Issues (quirks mode, a deprecated API the page's own scripts use, an auto-upgraded image or a form submitting to HTTP; blocked mixed content is a broken-resource finding), and the form markup its autofill agent rejects (duplicate input ids, an empty autocomplete) | `browser-issue` (CDP Audits domain), `form-markup` |
 
 All rules, their defaults and fix guidance: [docs/rules.md](docs/rules.md) or the [rules page](https://renderlint.yitec.net/rules/). `npx renderlint explain <rule>` prints the same in the terminal.
 

@@ -22,6 +22,8 @@ Every rule can be set to `"error"`, `"warn"` or `"off"` in `renderlint.config.js
 | [`emoji`](#emoji) | error | Emoji used as icons or decoration in the interface. |
 | [`placeholder-text`](#placeholder-text) | error | Leaked placeholders or broken data: [object Object], undefined, NaN, Invalid Date, {{template}}, lorem ipsum, TODO. On WordPress sites also the sample content ("Hello world!", "Just another WordPress site") and Elementor's default widget texts ("Add Your Heading Text Here"). |
 | [`broken-image`](#broken-image) | error | An image failed to load or has no src. |
+| [`unsized-image`](#unsized-image) | warn | A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads. |
+| [`image-resolution`](#image-resolution) | warn | A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run's pixel density, 1x by default). |
 | [`image-distortion`](#image-distortion) | error | An image is rendered at a different aspect ratio than its natural one (stretched or squashed). |
 | [`oversized-icon`](#oversized-icon) | error | An icon-sized SVG (viewBox ≤ 48) renders huge because it has no width/height, so it stretches to fill its container. |
 | [`invisible-content`](#invisible-content) | error | In-flow content (text) that is still transparent or `visibility: hidden` after scrolling through the page, leaving a blank gap: usually a scroll-reveal animation that never fires (IntersectionObserver threshold too high for tall sections on phones, a missing "visible" class, or an Elementor/WOW.js entrance animation whose script was delayed by an optimisation plugin or broken by a JavaScript error). |
@@ -65,6 +67,8 @@ Every rule can be set to `"error"`, `"warn"` or `"off"` in `renderlint.config.js
 | [`bfcache`](#bfcache) | warn | Back reloads the page instead of restoring it from the browser's back/forward cache: the user waits for a full reload and loses their scroll position, filters and form state. Checked by `--ux`: it navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache). Only the blocker a current Chrome really acts on is reported: the page is sent with `Cache-Control: no-store` and changes a cookie on every view (Chrome's `CacheControlNoStoreCookieModified`). Reasons that don't keep a current Chrome out of the cache (an `unload` handler, `no-store` alone, open connections) and reasons outside the page's control (the test environment itself) are not reported. Pages whose no-store is deliberate are skipped: a page with a password or one-time-code field, or on an auth-style path (login, sign-in, account, checkout, banking), keeps credentials and sensitive content out of caches on purpose — the reload on Back is the price of that guarantee. |
 | [`popup-obscured`](#popup-obscured) | error | An open dropdown, menu, listbox, popover or tooltip can't be seen: it opens partly off the screen (tooltips), is cut off by a container's `overflow: hidden` / `auto` (a card, a table wrapper), or is drawn underneath a later element because of z-index and stacking order. renderlint opens the menu triggers on each page (`aria-haspopup`, comboboxes, Bootstrap dropdowns, `&lt;details>`) to check, and checks menus already open in `states` and Playwright tests. |
 | [`native-dialog`](#native-dialog) | error | The app uses the browser's own alert(), confirm() or prompt() box: a grey system dialog that blocks the page, ignores the app's design and can't be styled or translated. Found when one opens while a page is checked, and in source code (`window.confirm(…)`, `alert(…)`), which also catches the ones behind a click. The browser's "Leave site?" prompt from `beforeunload` is not flagged. |
+| [`browser-issue`](#browser-issue) | warn | A problem Chrome itself reports in DevTools > Issues (Lighthouse's `inspector-issues`): a page in quirks mode, a deprecated API the page's own scripts use, a heavy ad, mixed content (an auto-upgraded image or a form submitting to HTTP), bounce tracking. Collected from the CDP Audits domain during the load. Which deprecations are reported is kept to the ones the bundled headless shell and a full Chrome agree on (checked on the Chrome 156 headless shell and full Chrome 159); the deterministic form checks run in-page as `form-markup` instead, so they agree in every browser. Only deprecations with an own-origin source location are reported. Mixed content Chrome blocks outright (a script, stylesheet or iframe over HTTP) is reported as broken-resource instead; this rule reports what Chrome lets through: auto-upgraded media and insecure form actions. |
+| [`form-markup`](#form-markup) | warn | Form markup Chrome's autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id in the same form — fields without a form count as one shared group, so the same form repeated per tab, dialog or breakpoint is not flagged — and an empty autocomplete attribute. A `&lt;label for>` or `aria-labelledby` pointing at no element — whether it matches a field's name or nothing — is aria-reference's; inputs with neither id nor name are not reported (Chrome's check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields). |
 | [`page-error`](#page-error) | error | The page could not be loaded or analyzed: navigation failed, timed out, or returned an HTTP error (4xx/5xx). |
 | [`auth-required`](#auth-required) | error | A page renderlint was asked to check sent it to a login page or identity provider instead, so the page itself was never checked. A warning for pages found by crawling, and for a home page that is the sign-in page (which is then checked itself). Any other page the app didn't show is `page-not-shown`. |
 | [`page-not-shown`](#page-not-shown) | warn | Signed in, the app did not show a page renderlint was asked to check or found (in a link or the app's routes), so it was not checked: a guard redirected elsewhere, the server answered HTTP 401/403, or "Access denied" / "Page not found" was rendered in its place. With several roles, a page one role sees and another does not. An error for a page you listed that no role could see, and for a page in a role's own `pages`. Not flagged: the home page forwarding, a section's default child, trailing slashes, locale prefixes, and a redirect every role takes the same way. |
@@ -291,6 +295,22 @@ An image failed to load or has no src.
 
 **How to fix:** Fix the path/URL (check the public/static folder and base path) or remove the image.
 
+### unsized-image
+
+**Default:** warn
+
+A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.
+
+**How to fix:** Set width and height attributes, CSS aspect-ratio, or a fixed-height container before the resource loads.
+
+### image-resolution
+
+**Default:** warn
+
+A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run's pixel density, 1x by default).
+
+**How to fix:** Serve a larger image, preferably with responsive srcset width candidates sized for the rendered box.
+
 ### image-distortion
 
 **Default:** error
@@ -467,6 +487,14 @@ Controls placed side by side (an input and its button, a select next to a text f
 
 **How to fix:** Give controls in a row the same height (e.g. `h-10` on both), or let the row stretch them: `display: flex; align-items: stretch`.
 
+### form-markup
+
+**Default:** warn
+
+Form markup Chrome's autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id in the same form — fields without a form count as one shared group, so the same form repeated per tab, dialog or breakpoint is not flagged — and an empty autocomplete attribute. A `<label for>` or `aria-labelledby` pointing at no element — whether it matches a field's name or nothing — is aria-reference's; inputs with neither id nor name are not reported (Chrome's check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields).
+
+**How to fix:** Give each field a unique id and point each <label for> at its own field; give autocomplete a real token ("email", "organization", "given-name"…) or remove the attribute.
+
 ## Ux
 
 ### loading-state
@@ -566,6 +594,14 @@ Back reloads the page instead of restoring it from the browser's back/forward ca
 **How to fix:** Serve the HTML without `Cache-Control: no-store` where you can (`no-cache` still revalidates on every load, so nothing goes stale), and don't set or change cookies on every page view: set the cookie once (on login) instead of refreshing it on each visit. It is not always your own code: a third-party script that writes a first-party cookie on every view (analytics, a tag manager) blocks restoration the same way. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything. If the page must stay `no-store` (sensitive data), the reload on Back is the price of that guarantee.
 
 ## Runtime
+
+### browser-issue
+
+**Default:** warn
+
+A problem Chrome itself reports in DevTools > Issues (Lighthouse's `inspector-issues`): a page in quirks mode, a deprecated API the page's own scripts use, a heavy ad, mixed content (an auto-upgraded image or a form submitting to HTTP), bounce tracking. Collected from the CDP Audits domain during the load. Which deprecations are reported is kept to the ones the bundled headless shell and a full Chrome agree on (checked on the Chrome 156 headless shell and full Chrome 159); the deterministic form checks run in-page as `form-markup` instead, so they agree in every browser. Only deprecations with an own-origin source location are reported. Mixed content Chrome blocks outright (a script, stylesheet or iframe over HTTP) is reported as broken-resource instead; this rule reports what Chrome lets through: auto-upgraded media and insecure form actions.
+
+**How to fix:** Fix what the finding names: start the page with <!doctype html>, replace the deprecated API (fetch for a synchronous XHR, requestAnimationFrame for the webkit-prefixed alias), load resources over HTTPS.
 
 ### page-error
 
