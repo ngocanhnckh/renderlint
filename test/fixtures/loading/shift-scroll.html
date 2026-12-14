@@ -1,0 +1,6 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><link rel="stylesheet" href="_style.css"><style>body{overflow-anchor:none}</style></head><body><main><h1>Orders</h1><div style="height:600px">intro</div><div id="promo"></div><div class="card" id="list"><table><tbody><tr><td>#1</td><td>Ada Byrne</td></tr><tr><td>#2</td><td>Kenji Mori</td></tr><tr><td>#3</td><td>Lena Fox</td></tr><tr><td>#4</td><td>Omar Haddad</td></tr></tbody></table></div><div class="card"><p>Need help? Contact support.</p></div><div style="height:1500px"></div></main>
+<script>
+// The page is scrolled 500px down and stays there (overflow-anchor:none keeps the scroll position
+// when content is added above the viewport). Every rect the finding reports is in document coords,
+// like every other finding's rect: no double-added or missing scroll.
+scrollTo(0,500);fetch('orders.json').then(r=>r.json()).then(()=>{scrollTo(0,500);document.getElementById('promo').innerHTML='<div class="card" style="height:394px">Promo</div>';});</script></body></html>
