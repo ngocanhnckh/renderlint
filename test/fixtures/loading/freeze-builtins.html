@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Customers</title><link rel="stylesheet" href="_style.css">
+<script src="freeze-builtins.js"></script></head>
+<body><main><h1>Customers</h1>
+<!-- The defect: freeze-builtins.js blocks the main thread ~800ms on load, but the busy function's
+     own time is all in builtins (JSON.parse, Array#sort). A profiler that credits the leaf frame
+     names the builtin (or falls back to no culprit); attributing each sample to the nearest frame
+     with a page URL names indexCustomers in freeze-builtins.js. -->
+<div class="card"><p>Your customer list is being prepared.</p></div>
+</main></body></html>

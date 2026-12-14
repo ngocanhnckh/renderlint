@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### UX
+
+- `slow-render` names and boxes its element instead of blaming `body`: the finding is on the Largest Contentful Paint element (its text, or its image URL), with `details.lcpElement`. `ui-freeze` names the culprit when the browser can: the script file and function that blocked the main thread (Long Animation Frames script attribution, plus a CPU profile of the load), with `details.scripts` — "buildSearchIndex in /freeze-lib.js ran 0.7s of it on the load event" instead of only a duration.
+- The load profile attributes each sample to the nearest frame in the page's own code instead of the leaf, so a function whose time is all in builtins (JSON.parse, sort) is named, not the builtin. The LCP element's box is re-measured at screenshot time (its rect at LCP time can be stale), the element is selected exactly as the analyzer names it, and `slow-render` (plus a freeze while the page loads) matches baselines as a page-level finding, independent of the page's copy — while a freeze on a specific control keeps keying on that control, so a fixed freeze can't hide a new one elsewhere.
+
 ### Adopting it on an existing app
 
 - `renderlint baseline` writes today's findings to `renderlint-baseline.json`. While that file exists, runs fail only on findings that aren't in it; known ones are counted, not shown (`--no-baseline` shows them, `baseline: false` in the config ignores the file). Each run says how many baselined findings are fixed. Findings are matched by rule, element (or source file) and text, ignoring list positions, generated class names, line numbers and numbers in text. Pages that could not be loaded are never accepted, and `renderlint baseline <page>` keeps the entries of pages it did not check.
