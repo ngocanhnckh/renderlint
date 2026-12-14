@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in</title><link rel="stylesheet" href="_style.css"></head>
+<body><main><h1>Sign in</h1>
+<!-- Served with Cache-Control: no-store and changes a cookie on every view (below), exactly like the
+     bfcache defect page — but here the no-store is deliberate: a sign-in page keeps credentials out of
+     caches on purpose, and the reload on Back is the price of that guarantee. The bfcache rule must stay
+     silent: the page has a password field and a one-time-code field, and it is on an auth-style path
+     (/login) in the test. -->
+<form method="post">
+  <label>Email <input type="email" name="email" autocomplete="username"></label>
+  <label>Password <input type="password" name="password" autocomplete="current-password"></label>
+  <label>Code <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code"></label>
+  <button type="submit">Sign in</button>
+</form>
+</main>
+<script>document.cookie = 'rl_session=' + Date.now();</script>
+</body></html>

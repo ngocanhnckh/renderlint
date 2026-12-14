@@ -8,6 +8,7 @@
 //   dead-control     a button that does nothing at all
 //   dialog-focus     a dialog it opens doesn't take focus, ignores Escape, or loses focus on close
 //   back-navigation  after an in-app link, the browser's Back button doesn't bring the page back
+//   bfcache          the page can't be restored from the back/forward cache, so Back reloads it and loses scroll and state
 // And for the page: slow-render (largest content later than 4s), ui-freeze while loading,
 // error-feedback when its data fails to load, empty-state when its lists come back empty.
 // Requests that change data (POST, PUT, PATCH, DELETE) are answered by renderlint with 200 {} and
@@ -77,6 +78,84 @@ const SUBMIT_LABEL = /\b(save|submit|send|pay|purchase|checkout|check out|place 
 // buttons whose real effect can't be undone: skipped when writes are allowed to reach the server
 const DESTRUCTIVE_LABEL = /\b(delete|remove|destroy|erase|wipe|deactivate|disable account|close account|unsubscribe|revoke|cancel (subscription|plan|order|account|membership)|refund|reset)\b/i;
 const secs = (ms) => (ms / 1000).toFixed(1).replace(/\.0$/, '') + 's';
+
+// The only bfcache reason reported: the one that blocks restoration in a current full Chrome, not
+// just in the headless shell, and that the page itself causes. Measured (headless Chromium shell 156,
+// full Chrome 159, navigate away and back): full Chrome restores pages with an unload handler,
+// WebSocket, BroadcastChannel, IndexedDB, Web Locks, SharedWorker, RTCPeerConnection, an in-flight
+// request, or plain Cache-Control: no-store; only a no-store page that also changes cookies stays out
+// of the cache (as CacheControlNoStoreCookieModified), and the shell reports it too. Harness or
+// browser-reported reasons (BackForwardCacheDisabledByCommandLine, Circumstantial, …) never reach the
+// report: the exact match below already excludes them.
+const BFCACHE_REPORT = /^CacheControlNoStore(?:HTTPOnly)?CookieModified$/i;
+const BFCACHE_ADVICE = [
+  [/^CacheControlNoStoreHTTPOnlyCookieModified$/i, 'the page is served with `Cache-Control: no-store` and the server sets or changes an HTTP-only cookie (Set-Cookie) on page views. Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
+  [/^CacheControlNoStoreCookieModified$/i, 'the page is served with `Cache-Control: no-store` and it sets or changes a cookie (document.cookie, or Set-Cookie with the page). Serve the HTML without `no-store` where you can (`no-cache` still revalidates on every load), and don\'t change cookies on every page view. It is not always your own code: a third-party script that writes a first-party cookie on every view (analytics, a tag manager) blocks restoration the same way. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything'],
+];
+
+// Pages whose no-store is deliberate are skipped even when Chrome reports the blocker above: a login,
+// sign-in, account or checkout page keeps credentials and sensitive content out of caches on purpose,
+// and the reload on Back is the price of that guarantee. Judged by the page's fields (a password or
+// one-time-code field, in an open shadow root too) and by an auth-style path segment.
+const BFCACHE_AUTH_PATH = /\/(log[-_]?in|sign[-_]?(in|up)|auth(entication)?|oauth|sso|accounts?|checkout|bank(ing)?)(\/|$)/i;
+const bfcacheDeliberate = () => {
+  const find = (root) => {
+    for (const el of root.querySelectorAll('input')) {
+      if (el.type === 'password') return true; // el.type: the type lowercased, unknown values read as "text"
+      if ((el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).includes('one-time-code')) return true;
+    }
+    for (const el of root.querySelectorAll('*')) if (el.shadowRoot && find(el.shadowRoot)) return true;
+    return false;
+  };
+  return find(document);
+};
+
+// The bfcache check: navigate away and back, and read why Chrome couldn't restore the page from the
+// back/forward cache (CDP Page.backForwardCacheNotUsed, Chrome's own list). Away goes to a data: page,
+// not the app's own "/": a real page of the app could throw dialogs or start requests that renderlint
+// would count against the page under test, and when the page IS "/" it wouldn't be a navigation at all.
+// Pages blocked only by the harness/headless are not reported, nor are reasons a current full Chrome
+// doesn't act on (see BFCACHE_REPORT).
+async function checkBfcache(page, { url, config, on, origin, log, issues }) {
+  if (!on('bfcache')) return;
+  const startUrl = page.url();
+  if (BFCACHE_AUTH_PATH.test(new URL(startUrl).pathname) || await page.evaluate(bfcacheDeliberate).catch(() => false)) {
+    log(`  ux: bfcache check skipped (${startUrl.replace(origin, '') || '/'}: a password or one-time-code field, or an auth-style path, so its no-store is deliberate)`);
+    return;
+  }
+  let session;
+  const explanations = [];
+  try {
+    session = await page.context().newCDPSession(page);
+    await session.send('Page.enable');
+    session.on('Page.backForwardCacheNotUsed', (e) => explanations.push(e));
+  } catch (e) {
+    log(`  ux: bfcache check skipped (no CDP: ${String(e && e.message || e).split('\n')[0]})`);
+    return;
+  }
+  try {
+    // away to an inert page, then back; the not-used event fires for the page we left
+    await page.goto('data:text/html,<title>away</title>', { waitUntil: 'commit', timeout: 3000 }).catch(() => {});
+    await sleep(300);
+    await page.goBack({ waitUntil: 'commit', timeout: 3000 }).catch(() => {});
+    await sleep(500);
+  } finally {
+    await session.detach().catch(() => {});
+  }
+  const last = explanations[explanations.length - 1];
+  if (!last) return; // the page restored fine, or nothing was reported
+  const list = (last.notRestoredExplanations || []).map((x) => ({ type: x.type, reason: x.reason }));
+  const actionable = list.filter((x) => BFCACHE_REPORT.test(x.reason));
+  if (!actionable.length) return;
+  // both regexes in BFCACHE_ADVICE are strict subsets of BFCACHE_REPORT, so one always matches
+  const advice = (r) => BFCACHE_ADVICE.find(([re]) => re.test(r))[1];
+  const parts = actionable.map((x) => advice(x.reason));
+  const uniq = [...new Set(parts)];
+  issues.push({ rule: 'bfcache', severity: 'warn', selector: 'body',
+    message: `Back reloads the page instead of restoring it from the back/forward cache, so the user waits and loses their scroll position, filters and form state. ${uniq.map((a, i) => (uniq.length > 1 ? `${i + 1}) ` : '') + a[0].toUpperCase() + a.slice(1)).join('. ')}. Chrome DevTools → Application → Back/forward cache runs the same test on your page.`,
+    details: { reasons: actionable.map((x) => x.reason), allReasons: list.map((x) => x.reason), from: startUrl.replace(origin, '') || '/' } });
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 // ---- attribution: who blocked the main thread, from the LoAF script entries and, when a CPU
@@ -298,6 +377,10 @@ async function uxPassInner(page, { url, config, source, waitReady, log = () => {
         details: { blockedMs: Math.round(long.d), atMs: Math.round(long.start), ...(cpuThrottle > 1 ? { cpuThrottle } : {}), scripts: (profScripts.length ? profScripts : loafScripts).filter((s) => s.url).slice(0, 3) } });
     }
   }
+
+  // ---- the page's back/forward cache: navigate away and back before requestControl below starts routing
+  // requests (routing turns the HTTP cache off); other routing (runner.js page.route) may already be active
+  await checkBfcache(page, { url, config, on, origin, log, issues });
 
   const ctl = await requestControl(page, { mockMutations: !allowWrites, mockIf: allowWrites ? null : (u) => looksDestructive(u) });
   const fresh = async () => {

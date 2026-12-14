@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="expect" content=""><meta name="expect-warn" content="unsized-image,image-resolution"><title>Blog post</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff;max-width:720px}.avatar{border-radius:50%}</style></head><body>
+<h1>How we ship faster</h1>
+<!-- unsized-image: no width/height attributes and no CSS aspect-ratio/height. Until the file arrives it takes 0px,
+     then pushes the article down (Lighthouse: unsized-images). -->
+<img id="cover" src="cover.svg" alt="Our team at the offsite" style="width:100%">
+<p>We cut our release cycle from two weeks to two days. Here is what changed.</p>
+<!-- image-resolution: a 40x30 image stretched to 400x300 CSS px (10x the pixels it has at DPR 1): visibly blurry
+     (Lighthouse: image-size-responsive). #chart uses presentational attrs; #chartcss is the same defect with CSS sizing. -->
+<div style="overflow:hidden"><img id="chart" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="Deploys per week" width="400" height="300">
+</div>
+<div style="overflow:hidden"><img id="chartcss" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="PRs merged per week" style="width:400px;height:300px"></div>
+<!-- image-resolution with object-fit: cover: the upscale factor is the larger axis ratio (Tailwind object-cover heroes). -->
+<div style="overflow:hidden"><img id="coverup" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAAe0lEQVR4Ac3BgQmAAAwDsAil9P8L/FTfWPLwfkVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRFEVRxJwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZwWc1rMaTGnxZz2A388A+e7isswAAAAAElFTkSuQmCC" alt="Cropped cover" style="width:400px;height:400px;object-fit:cover"></div>
+<!-- image-resolution: a real asset with a spacer-style file name. The spacer name
+     must not silence the rule: 40x30 upscaled to 400x300 (10x) is still blurry. -->
+<div style="overflow:hidden"><img id="logo" src="transparent-logo.png" alt="Company logo" width="400" height="300"></div>
+</body></html>

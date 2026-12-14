@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="unsized-image,image-resolution"><title>Images sized by engine-read CSS</title>
+<!-- Heights the old CSSOM walker could never prove: CSS nesting, @container queries,
+     @media/@supports/@layer conditions, attribute selectors and a fixed-height clipping
+     container. The contain-intrinsic-size probe lets the engine apply all of them. -->
+<style>img{max-width:100%;height:auto}body{margin:0;padding:16px;color:#111;background:#fff;max-width:900px}
+figure.f img{width:100%;height:300px;object-fit:cover}
+.vh{width:100%;height:50vh;object-fit:cover}
+.cv img{height:240px;width:auto}
+@media (min-width:1px){.mq img{height:200px;width:auto}}
+@supports (display:grid){.sup img{height:200px;width:auto}}
+.cq{container-type:inline-size}
+@container (min-width:100px){.cqi{height:200px;width:auto}}
+@container (max-width:4000px){.cqmax{height:190px;width:auto}}
+.nest2{ & img{height:200px;width:auto} }
+.nest3{ img{height:200px;width:auto} }
+.card .media{height:180px;overflow:hidden}.card .media img{width:100%}
+</style></head><body><h1>Engine-read sizing</h1>
+<figure class="f" style="margin:0;width:100%"><img id="fp_figure" src="photo-800x600.png" alt="b"></figure>
+<img id="fp_vh" class="vh" src="photo-800x600.png" alt="c">
+<section class="cv"><img id="fp_cv" src="photo-400x300.png" alt="f"></section>
+<div class="mq"><img id="fp_media" src="photo-400x300.png" alt="h"></div>
+<div class="sup"><img id="fp_supports" src="photo-400x300.png" alt="i"></div>
+<div class="cq"><img id="fp_container" class="cqi" src="photo-400x300.png" alt="j"></div>
+<div class="cq"><img id="fp_container_max" class="cqmax" src="photo-400x300.png" alt="j2"></div>
+<div class="nest2"><img id="fp_nest_amp" src="photo-400x300.png" alt="k"></div>
+<div class="nest3"><img id="fp_nest_bare" src="photo-400x300.png" alt="l"></div>
+<div class="card" style="width:300px"><div class="media"><img id="cardclip2" src="photo-400x300.png" alt="o"></div></div>
+<!-- object-fit: cover at a big box is caught by image-resolution via the real cover scale -->
+<img id="twcover" class="w-full h-auto object-cover" src="photo-400x300.png" alt="d" style="width:400px;height:300px">
+<style>.w-full{width:100%}.h-auto{height:auto}.object-cover{object-fit:cover}</style>
+</body></html>

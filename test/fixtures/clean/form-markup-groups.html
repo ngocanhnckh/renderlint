@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="no-warn" content="form-markup"><title>Docs</title>
+<style>body{font-family:sans-serif;margin:0;padding:16px;color:#111;background:#fff}label{display:block}input{font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}</style>
+</head><body><main><h1>Docs</h1>
+<!-- Chrome's duplicate-id form check is per form (all form-less fields count as one group):
+     the same form markup repeated per tab, per dialog, or per breakpoint is not a defect.
+     Review probes tabs.html / dialog.html (reviews/5-probes2/). -->
+<div role="tablist"><button role="tab" aria-selected="true">Login</button><button role="tab">Sign up</button></div>
+<div role="tabpanel"><form onsubmit="return false"><label for="email">Email</label><input id="email" type="email" autocomplete="email"><button>Go</button></form></div>
+<div role="tabpanel" hidden><form onsubmit="return false"><label for="email">Email</label><input id="email" type="email" autocomplete="email"><button>Go</button></form></div>
+<form onsubmit="return false"><label for="q">Name</label><input id="q" autocomplete="name"><button>Go</button></form>
+<dialog><form method="dialog"><label for="q">Name</label><input id="q" autocomplete="name"><button>OK</button></form></dialog>
+<!-- responsive layout: the same search form rendered once per breakpoint, one hidden by CSS -->
+<header class="desktop"><form onsubmit="return false" role="search"><label for="s">Search</label><input id="s" type="search" autocomplete="off"><button>Search</button></form></header>
+<header class="mobile" hidden><form onsubmit="return false" role="search"><label for="s">Search</label><input id="s" type="search" autocomplete="off"><button>Search</button></form></header>
+</main></body></html>

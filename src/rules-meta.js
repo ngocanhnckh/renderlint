@@ -99,6 +99,18 @@ export const RULES = {
     summary: 'An image failed to load or has no src.',
     fix: 'Fix the path/URL (check the public/static folder and base path) or remove the image.',
   },
+  'unsized-image': {
+    severity: 'warn',
+    category: 'content',
+    summary: 'A visible image or video poster has no dimensions, aspect ratio or fixed-height layout, so it can shift content when it loads.',
+    fix: 'Set width and height attributes, CSS aspect-ratio, or a fixed-height container before the resource loads.',
+  },
+  'image-resolution': {
+    severity: 'warn',
+    category: 'content',
+    summary: 'A raster image is displayed substantially larger than its source pixels, so it can look blurry (checked at the run\'s pixel density, 1x by default).',
+    fix: 'Serve a larger image, preferably with responsive srcset width candidates sized for the rendered box.',
+  },
   'image-distortion': {
     severity: 'error',
     category: 'content',
@@ -339,6 +351,12 @@ export const RULES = {
     summary: 'After an in-app link (a client-side route change), the browser\'s Back button doesn\'t bring the previous page back: the route change replaced the history entry, so Back skips the page, or the address changes back while the page keeps showing the new one (the app ignores popstate). Checked by `--ux` on in-app links that change the route.',
     fix: 'Navigate with the router\'s own links and push navigation (`<Link>`, `router.push`, `navigate(path)`); keep `replace` for redirects. If you change the URL with `history.pushState` yourself, render the matching view on `popstate`.',
   },
+  'bfcache': {
+    severity: 'warn',
+    category: 'ux',
+    summary: 'Back reloads the page instead of restoring it from the browser\'s back/forward cache: the user waits for a full reload and loses their scroll position, filters and form state. Checked by `--ux`: it navigates away and back and reads the reasons Chrome reports (CDP `Page.backForwardCacheNotUsed`, the same list as DevTools → Application → Back/forward cache). Only the blocker a current Chrome really acts on is reported: the page is sent with `Cache-Control: no-store` and changes a cookie on every view (Chrome\'s `CacheControlNoStoreCookieModified`). Reasons that don\'t keep a current Chrome out of the cache (an `unload` handler, `no-store` alone, open connections) and reasons outside the page\'s control (the test environment itself) are not reported. Pages whose no-store is deliberate are skipped: a page with a password or one-time-code field, or on an auth-style path (login, sign-in, account, checkout, banking), keeps credentials and sensitive content out of caches on purpose — the reload on Back is the price of that guarantee.',
+    fix: 'Serve the HTML without `Cache-Control: no-store` where you can (`no-cache` still revalidates on every load, so nothing goes stale), and don\'t set or change cookies on every page view: set the cookie once (on login) instead of refreshing it on each visit. It is not always your own code: a third-party script that writes a first-party cookie on every view (analytics, a tag manager) blocks restoration the same way. Dev servers such as `next dev` always send no-store: check the production response headers before changing anything. If the page must stay `no-store` (sensitive data), the reload on Back is the price of that guarantee.',
+  },
   'popup-obscured': {
     severity: 'error',
     category: 'overlap',
@@ -350,6 +368,18 @@ export const RULES = {
     category: 'polish',
     summary: 'The app uses the browser\'s own alert(), confirm() or prompt() box: a grey system dialog that blocks the page, ignores the app\'s design and can\'t be styled or translated. Found when one opens while a page is checked, and in source code (`window.confirm(…)`, `alert(…)`), which also catches the ones behind a click. The browser\'s "Leave site?" prompt from `beforeunload` is not flagged.',
     fix: 'Use the app\'s own UI: a toast or snackbar for notices ("Saved"), an inline message next to the field for validation errors, and a modal dialog component for confirmations ("Delete this project?") and for asking for a value (the <dialog> element, Radix / shadcn AlertDialog, Headless UI Dialog, Angular Material MatDialog, Vuetify v-dialog…). If one is really intended, add `// renderlint-ignore native-dialog` on the line above.',
+  },
+  'browser-issue': {
+    severity: 'warn',
+    category: 'runtime',
+    summary: 'A problem Chrome itself reports in DevTools > Issues (Lighthouse\'s `inspector-issues`): a page in quirks mode, a deprecated API the page\'s own scripts use, a heavy ad, mixed content (an auto-upgraded image or a form submitting to HTTP), bounce tracking. Collected from the CDP Audits domain during the load. Which deprecations are reported is kept to the ones the bundled headless shell and a full Chrome agree on (checked on the Chrome 156 headless shell and full Chrome 159); the deterministic form checks run in-page as `form-markup` instead, so they agree in every browser. Only deprecations with an own-origin source location are reported. Mixed content Chrome blocks outright (a script, stylesheet or iframe over HTTP) is reported as broken-resource instead; this rule reports what Chrome lets through: auto-upgraded media and insecure form actions.',
+    fix: 'Fix what the finding names: start the page with <!doctype html>, replace the deprecated API (fetch for a synchronous XHR, requestAnimationFrame for the webkit-prefixed alias), load resources over HTTPS.',
+  },
+  'form-markup': {
+    severity: 'warn',
+    category: 'forms',
+    summary: 'Form markup Chrome\'s autofill agent rejects, checked on the DOM itself (the equivalent DevTools Issues fire only in a full Chrome, not in the headless shell renderlint launches): two form fields sharing an id in the same form — fields without a form count as one shared group, so the same form repeated per tab, dialog or breakpoint is not flagged — and an empty autocomplete attribute. A `<label for>` or `aria-labelledby` pointing at no element — whether it matches a field\'s name or nothing — is aria-reference\'s; inputs with neither id nor name are not reported (Chrome\'s check fires on ordinary wrapped-label, aria-labeled, hidden and honeypot fields).',
+    fix: 'Give each field a unique id and point each <label for> at its own field; give autocomplete a real token ("email", "organization", "given-name"…) or remove the attribute.',
   },
   'page-error': {
     severity: 'error',
