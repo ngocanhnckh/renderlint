@@ -288,7 +288,7 @@ export const RULES = {
   'ui-freeze': {
     severity: 'warn',
     category: 'ux',
-    summary: 'The page could not respond or repaint for 500ms or more: a long task blocked the main thread while loading, or after a click (Interaction to Next Paint over 500ms is rated poor). Checked by `--ux`.',
+    summary: 'The page could not respond or repaint for 500ms or more: a long task blocked the main thread while loading, or after a click (Interaction to Next Paint over 500ms is rated poor). Checked by `--ux`, which names the script and function behind the freeze when the browser reports them (Long Animation Frames, and a CPU profile of the load).',
     fix: 'Find the long task in the Performance panel. Move heavy computation to a Web Worker, split work into chunks that yield (await scheduler.yield() / setTimeout), virtualize long lists, and in React wrap slow updates in startTransition so feedback paints first.',
   },
   'error-feedback': {
@@ -312,13 +312,13 @@ export const RULES = {
   'slow-render': {
     severity: 'warn',
     category: 'ux',
-    summary: 'The page\'s main content appears more than 4s after navigation (Largest Contentful Paint, measured by `--ux` on a reload from the local server with a warm cache; Core Web Vitals rates over 4s as poor).',
+    summary: 'The page\'s main content appears more than 4s after navigation (Largest Contentful Paint, measured by `--ux` on a reload from the local server with a warm cache; Core Web Vitals rates over 4s as poor). The finding names and boxes the LCP element.',
     fix: 'Find what delays the content: request waterfalls (requests that wait for each other: start them together, or fetch on the server), a large bundle before the first render (code-split routes, lazy-load heavy components), or render-blocking resources.',
   },
   'layout-shift': {
     severity: 'warn',
     category: 'ux',
-    summary: 'Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. Measured while the loading-state check holds the page\'s data for a second and releases it.',
+    summary: 'Content jumps around while the page loads (Cumulative Layout Shift over 0.1, the Core Web Vitals limit for "good"): text and buttons move as data and images arrive, so users lose their place or click the wrong thing. The finding names the most-shifted element and, when the browser\'s layout-shift sources make it clear, the growing element or unsized media that caused it. Measured while the loading-state check holds the page\'s data for a second and releases it.',
     fix: 'Reserve the space before the content arrives: a skeleton the size of the content, width and height (or aspect-ratio) on images, video and embeds, min-height on areas filled by data, and no banners inserted above existing content.',
   },
   'empty-state': {
